@@ -373,6 +373,8 @@ function MonitorManager.GetMonitors()
 end
 
 function MonitorManager.EnsureRefPlayerInstalled(state)
+  local clock=reaper.time_precise and reaper.time_precise() or 0
+  state.ref_startup_at=state.ref_startup_at or clock
   local master = reaper.GetMasterTrack(0)
   if not master then return nil end
 
@@ -414,15 +416,31 @@ function MonitorManager.EnsureRefPlayerInstalled(state)
   end
 
   if not player_fx_idx then
+    -- Monitoring FX can still be restoring when launched by __startup/SWS.
+    -- Scan first on every retry, and keep failed insertion attempts throttled.
+    if clock-state.ref_startup_at<0.75 then return nil end
+    if state.ref_install_exhausted then return nil end
+    if state.ref_install_retry_at and clock<state.ref_install_retry_at then return nil end
     local ok, fx_index_or_err = ReferencePlayer.Install()
     if ok then
-      player_fx_idx = 0x1000000 + fx_index_or_err
+      player_fx_idx = 0x1000000 | fx_index_or_err
       needs_order = true
     else
-      state.analyzer_error = fx_index_or_err
+      state.ref_install_attempts=(state.ref_install_attempts or 0)+1
+      state.ref_install_retry_at=clock+math.min(2,0.5*state.ref_install_attempts)
+      if state.ref_install_attempts>=12 then
+        state.ref_install_exhausted=true
+        state.analyzer_error=fx_index_or_err
+        state.ref_install_error=fx_index_or_err
+      end
       return nil
     end
   end
+  state.ref_install_retry_at=nil
+  state.ref_install_exhausted=nil
+  state.ref_install_attempts=0
+  if state.ref_install_error and state.analyzer_error==state.ref_install_error then state.analyzer_error=nil end
+  state.ref_install_error=nil
 
   -- Force the player to be at index 0 of the Monitoring FX chain (0x1000000)
   if player_fx_idx and player_fx_idx > 0x1000000 then

@@ -1,4 +1,5 @@
 local UIUtils = {}
+local Help = require("RCCHelp")
 local RCCTheme = require("RCCTheme")
 local Config = require("RCCConfig")
 local draw_api_cache = nil
@@ -192,6 +193,7 @@ function UIUtils.SliderDoubleReset(ctx, id, value, min_v, max_v, fmt, default)
   local is_mdc = ImGui and ImGui.IsMouseDoubleClicked or reaper.ImGui_IsMouseDoubleClicked
 
   local changed, new_value = slider(ctx, id, value, min_v, max_v, fmt or "%.2f")
+  Help.Hover(ctx,id)
   if is_hov and is_hov(ctx) and is_mdc and is_mdc(ctx, 0) then
     return true, default
   end
@@ -204,6 +206,7 @@ function UIUtils.SliderIntReset(ctx, id, value, min_v, max_v, fmt, default)
   local is_mdc = ImGui and ImGui.IsMouseDoubleClicked or reaper.ImGui_IsMouseDoubleClicked
 
   local changed, new_value = slider(ctx, id, value, min_v, max_v, fmt or "%d")
+  Help.Hover(ctx,id)
   if is_hov and is_hov(ctx) and is_mdc and is_mdc(ctx, 0) then
     return true, default
   end
@@ -320,6 +323,7 @@ function UIUtils.HeaderActionButton(ctx, id, label, x, y, w, h, active, small_fo
 
   set_csp(ctx, x, y)
   local clicked = inv_btn(ctx, id, w, h)
+  Help.Hover(ctx,label)
   local hovered = is_hov(ctx)
   local held = is_act(ctx)
 
@@ -365,6 +369,7 @@ function UIUtils.HeaderActionButtonAlpha(ctx, id, label, x, y, w, h, active, alp
 
   set_csp(ctx, x, y)
   local clicked = inv_btn(ctx, id, w, h)
+  Help.Hover(ctx,label)
   local hovered = is_hov(ctx)
   local held = is_act(ctx)
 
@@ -506,6 +511,7 @@ function UIUtils.PremiumMonitorButton(ctx, label, width, height, active)
   width = math.max(1.0, width or 1.0)
   height = math.max(1.0, height or 1.0)
   local clicked = inv_btn(ctx, id, width, height)
+  Help.Hover(ctx,label)
   local hovered = is_hov(ctx)
   local held = is_act(ctx)
   local bg = held and pressed or (hovered and hover or base)
@@ -540,6 +546,7 @@ function UIUtils.ThemeMonitorButton(ctx, label, width, height, active)
   width = math.max(1.0, width or 1.0)
   height = math.max(1.0, height or 1.0)
   local clicked = inv_btn(ctx, id, width, height)
+  Help.Hover(ctx,label)
   local hovered = is_hov(ctx)
   local held = is_act(ctx)
   local bg = held and pressed or (hovered and hover or base)
@@ -567,6 +574,7 @@ function UIUtils.GetDrawApi()
   api.circle_filled = ImGui and ImGui.DrawList_AddCircleFilled or reaper.ImGui_DrawList_AddCircleFilled
   api.circle = ImGui and ImGui.DrawList_AddCircle or reaper.ImGui_DrawList_AddCircle
   api.path_clear = ImGui and ImGui.DrawList_PathClear or reaper.ImGui_DrawList_PathClear
+  api.path_line_to = ImGui and ImGui.DrawList_PathLineTo or reaper.ImGui_DrawList_PathLineTo
   api.path_arc_to = ImGui and ImGui.DrawList_PathArcTo or reaper.ImGui_DrawList_PathArcTo
   api.path_stroke = ImGui and ImGui.DrawList_PathStroke or reaper.ImGui_DrawList_PathStroke
   api.text = ImGui and ImGui.DrawList_AddText or reaper.ImGui_DrawList_AddText
@@ -780,7 +788,13 @@ function UIUtils.EndAnimatedPanelBodyClip(ctx, active)
 end
 
 function UIUtils.DrawCollapsibleModuleLabel(ctx, draw_list, draw_api, x, y, label, panel_id, state, small_font, small_font_size)
+  -- Hit testing must use the same font as the visible header, not the
+  -- larger application font: otherwise the collapse button covers actions.
+  local measure_push = ImGui and ImGui.PushFont or reaper.ImGui_PushFont
+  local measure_pop = ImGui and ImGui.PopFont or reaper.ImGui_PopFont
+  if small_font then measure_push(ctx,small_font,small_font_size) end
   local text_w = UIUtils.TextWidth(ctx, label or "")
+  if small_font then measure_pop(ctx) end
   local hit_w = math.max(24, text_w + 8)
   local hit_h = UIUtils.HEADER_HEIGHT
   local label_x = x + UIUtils.HEADER_LABEL_X - 2
@@ -799,6 +813,7 @@ function UIUtils.DrawCollapsibleModuleLabel(ctx, draw_list, draw_api, x, y, labe
 
   set_csp(ctx, label_x, label_y)
   local clicked = inv_btn(ctx, "##collapse_panel_" .. tostring(panel_id), hit_w, hit_h)
+  Help.Hover(ctx,label)
 
   local hovered = is_hov(ctx)
   if hovered and set_mc and mc_hand then
@@ -826,6 +841,49 @@ function UIUtils.DrawCollapsibleModuleLabel(ctx, draw_list, draw_api, x, y, labe
       pop_f(ctx)
     end
   end
+end
+
+function UIUtils.DrawTabIcon(dl,id,cx,cy,color)
+  local function line(x1,y1,x2,y2)
+    reaper.ImGui_DrawList_AddLine(dl,cx+x1,cy+y1,cx+x2,cy+y2,color,1.5)
+  end
+  if id=="metering" then
+    for i,h in ipairs({5,9,7,12,8}) do
+      local px=cx-8+(i-1)*4
+      reaper.ImGui_DrawList_AddRectFilled(dl,px,cy+6-h,px+2,cy+6,color,0.7)
+    end
+  elseif id=="sample" then
+    for i,h in ipairs({2,4,7,4,2,6,9,5,2}) do
+      local px=-8+(i-1)*2
+      line(px,-h*0.7,px,h*0.7)
+    end
+  elseif id=="fx" then
+    for i,offset in ipairs({-3,3,-1}) do
+      local px=-7+(i-1)*7
+      line(px,-7,px,offset-2)
+      line(px,offset+2,px,7)
+      reaper.ImGui_DrawList_AddRect(dl,cx+px-2.5,cy+offset-2,cx+px+2.5,cy+offset+2,color,1,nil,1.3)
+    end
+  end
+end
+
+function UIUtils.BrowserDisclosure(ctx,id,label,width,open)
+  local x,y=reaper.ImGui_GetCursorScreenPos(ctx)
+  local dl=reaper.ImGui_GetWindowDrawList(ctx)
+  local clicked=reaper.ImGui_InvisibleButton(ctx,id,width,22)
+  local hovered=reaper.ImGui_IsItemHovered(ctx)
+  local theme=UIUtils.Theme()
+  reaper.ImGui_DrawList_AddRectFilled(dl,x,y,x+width,y+22,
+    hovered and theme.button_hover or theme.panel_bg,4)
+  local color=open and theme.accent or (hovered and theme.text or theme.text_dim)
+  if open then
+    reaper.ImGui_DrawList_AddTriangleFilled(dl,x+8,y+8,x+16,y+8,x+12,y+13,color)
+  else
+    reaper.ImGui_DrawList_AddTriangleFilled(dl,x+10,y+6,x+10,y+16,x+16,y+11,color)
+  end
+  local _,th=reaper.ImGui_CalcTextSize(ctx,label)
+  reaper.ImGui_DrawList_AddText(dl,x+24,y+math.floor((22-th)/2+0.5),color,label)
+  return clicked
 end
 
 return UIUtils

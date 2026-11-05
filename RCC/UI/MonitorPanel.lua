@@ -5,6 +5,7 @@ local ReferencePanel = require("ReferencePanel")
 local WaveformPanel = require("WaveformPanel")
 local SpectrumPanel = require("SpectrumPanel")
 local SpatialPanel = require("SpatialPanel")
+local TunerPanel = require("TunerPanel")
 local MonitorControlPanel = require("MonitorControlPanel")
 local HeadphoneCalPanel = require("HeadphoneCalPanel")
 
@@ -15,12 +16,20 @@ local PANEL_ORDER = {
   "level_loudness",
   "waveform",
   "spectrum",
+  "tuner",
   "spatial_analyzer",
   "reference",
   "hp_correction",
 }
 
 local PANEL_BY_ID = {
+  tuner = {
+    label = "GUITAR TUNER",
+    right_reserve = 44,
+    draw = function(ctx,state,_,_,small_font,small_font_size)
+      TunerPanel.Draw(ctx,state,small_font,small_font_size)
+    end,
+  },
   level_loudness = {
     label = "LEVEL & LOUDNESS",
     right_reserve = 64,
@@ -238,39 +247,19 @@ local function FindTargetRect(rects, mx, my, dragged_id)
 end
 
 local function DrawAppHeader(ctx, state, small_font, small_font_size)
-  local draw_list = reaper.ImGui_GetWindowDrawList(ctx)
   local x, y = reaper.ImGui_GetCursorScreenPos(ctx)
   local width = reaper.ImGui_GetContentRegionAvail(ctx)
-  local height = 24
   local right = x + width
-  local bottom = y + height
-
-  local title = "Room Control Center"
-  local text_h = 14
-  if reaper.ImGui_CalcTextSize then
-    local _, measured_h = reaper.ImGui_CalcTextSize(ctx, title)
-    text_h = measured_h or text_h
-  end
-
-  reaper.ImGui_DrawList_AddLine(draw_list, x, bottom - 1, right, bottom - 1, 0xFFFFFF22, 1.0)
-  reaper.ImGui_DrawList_AddLine(draw_list, x, bottom, right, bottom, 0x00000066, 1.0)
-  reaper.ImGui_DrawList_AddText(
-    draw_list,
-    x + 4,
-    math.floor(y + (height - text_h) * 0.5 - 1 + 0.5),
-    UIUtils.STYLE.text,
-    title
-  )
 
   local order_is_default = IsDefaultPanelOrder(state.ui_panel_order)
   if not order_is_default then
+    local mx, my = reaper.ImGui_GetMousePos(ctx)
     local reset_w = 58
     local reset_h = UIUtils.METRIC.header_action_h
     local reset_x = right - reset_w - 7
-    local reset_y = y + math.floor((height - reset_h) * 0.5 + 0.5)
-    local reset_hovered = mx and my and mx >= reset_x and mx <= reset_x + reset_w and my >= reset_y and my <= reset_y + reset_h
-    local title_hovered = mx and my and mx >= x and mx <= right and my >= y and my <= bottom
-    local reveal = UIUtils.GetHoverReveal(state, "panel_default_order", title_hovered or reset_hovered or state.ui_panel_reset_hovered)
+    local reset_y = y
+    local reset_hovered = mx >= reset_x and mx <= reset_x + reset_w and my >= reset_y and my <= reset_y + reset_h
+    local reveal = UIUtils.GetHoverReveal(state, "panel_default_order", reset_hovered or state.ui_panel_reset_hovered)
     if reveal > 0.01 then
       local clicked, button_hovered = UIUtils.HeaderActionButtonAlpha(
         ctx, "##reset_panel_order", "DEFAULT", reset_x, reset_y, reset_w, reset_h,
@@ -287,7 +276,6 @@ local function DrawAppHeader(ctx, state, small_font, small_font_size)
   end
 
   reaper.ImGui_SetCursorScreenPos(ctx, x, y)
-  reaper.ImGui_Dummy(ctx, width, height)
 end
 
 local function DrawPanelDragOverlay(ctx, state)
@@ -441,10 +429,15 @@ local function DrawAnalyzerStack(ctx, state, active_analyzer, manager, small_fon
   ProcessPanelReorder(ctx, state)
   state.ui_panel_rects = {}
 
+  local has_tuner=state.tuner_mode=="full"
+  if has_tuner then
+    DrawPanelItem(ctx,state,"tuner",active_analyzer,manager,small_font,small_font_size)
+  end
+
   DrawOrderedPanels(
     ctx, state, active_analyzer, manager, small_font, small_font_size,
-    function(id) return PANEL_BY_ID[id] ~= nil end,
-    false
+    function(id) return id~="tuner" and PANEL_BY_ID[id] ~= nil end,
+    has_tuner
   )
 
   DrawPanelDragOverlay(ctx, state)
@@ -452,8 +445,7 @@ local function DrawAnalyzerStack(ctx, state, active_analyzer, manager, small_fon
   state.ui_panel_rects_prev = state.ui_panel_rects
 end
 
-local function DrawAnalyzer(ctx, state, manager, small_font, small_font_size)
-  local analyzer = manager.ReadAnalyzer()
+local function DrawAnalyzer(ctx, state, manager, analyzer, small_font, small_font_size)
   
   -- Create a bulletproof fallback table if the REAPER audio engine is stopped/inactive
   local is_active = analyzer and analyzer.active
@@ -470,11 +462,8 @@ local function DrawAnalyzer(ctx, state, manager, small_font, small_font_size)
   
   manager.UpdateAnalyzerMax(state, active_analyzer)
 
-  reaper.ImGui_Spacing(ctx)
-  reaper.ImGui_Spacing(ctx)
   EnsurePanelOrder(state)
   DrawAppHeader(ctx, state, small_font, small_font_size)
-  PanelGap(ctx)
 
   -- If stopped/inactive, show a compact setup prompt at the top, without hiding anything!
   if not is_active then
@@ -520,10 +509,13 @@ function MonitorPanel.Draw(ctx, state, manager, small_font, small_font_size)
 
   -- 1. Scrollable child container for all meters and analyzers
   reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_ChildBg(), 0) -- Make child background transparent
+  -- The outer window already supplies the same padding used by Sample.
+  reaper.ImGui_PushStyleVar(ctx, reaper.ImGui_StyleVar_WindowPadding(), 0, 0)
   if reaper.ImGui_BeginChild(ctx, "##analyzer_scroll_area", 0, child_h, 0, 0) then
-    DrawAnalyzer(ctx, state, manager, small_font, small_font_size)
-    reaper.ImGui_EndChild(ctx)
+    DrawAnalyzer(ctx, state, manager, analyzer, small_font, small_font_size)
   end
+  reaper.ImGui_EndChild(ctx)
+  reaper.ImGui_PopStyleVar(ctx)
   reaper.ImGui_PopStyleColor(ctx, 1)
 
   -- 2. Pinned Monitoring Section at the bottom of the window

@@ -170,11 +170,12 @@ function setup_biquad_to_mem(mem_base, idx, f, g, q, type)
     b0 = 1 + alpha * A; b1 = -2 * cosw; b2 = 1 - alpha * A;
     a0 = 1 + alpha / A; a1 = -2 * cosw; a2 = 1 - alpha / A;
   ) : 
-  (type == 1 || type == 2) ? ( // SHELVING (1: Low / 2: High)
+  (type == 1 || type == 2 || type == 5 || type == 6) ? ( // Shelves: 1/2 slope S; 5/6 AutoEq Q
     A = 10^(g/40);
-    // Эталонная альфа
-    alpha = (sinw / 2) * sqrt( (A + 1/A) * (1/q - 1) + 2 );
-    type == 1 ? ( // LOW SHELF
+    // Preserve internal voicing shelves; imported LSC/HSC explicitly specify Q.
+    alpha = (type == 5 || type == 6) ? sinw / (2*q) :
+      (sinw / 2) * sqrt( (A + 1/A) * (1/q - 1) + 2 );
+    (type == 1 || type == 5) ? ( // LOW SHELF
       b0 = A*((A+1)-(A-1)*cosw+2*sqrt(A)*alpha); 
       b1 = 2*A*((A-1)-(A+1)*cosw); 
       b2 = A*((A+1)-(A-1)*cosw-2*sqrt(A)*alpha);
@@ -373,11 +374,11 @@ hp_need_reload ? (
           hp_num_filters += 1; 
         ) :
         match("*LSC*Fc %f*Gain %f*Q %f*", #line_hp, f, g, q) ? ( 
-          setup_biquad_to_mem(mem_hp_f, hp_num_filters, f, g, q, 1); 
+          setup_biquad_to_mem(mem_hp_f, hp_num_filters, f, g, q, 5);
           hp_num_filters += 1; 
         ) :
         match("*HSC*Fc %f*Gain %f*Q %f*", #line_hp, f, g, q) ? ( 
-          setup_biquad_to_mem(mem_hp_f, hp_num_filters, f, g, q, 2); 
+          setup_biquad_to_mem(mem_hp_f, hp_num_filters, f, g, q, 6);
           hp_num_filters += 1; 
         );
       );

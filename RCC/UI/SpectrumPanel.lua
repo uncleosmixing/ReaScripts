@@ -1,6 +1,93 @@
+local Help=require("RCCHelp")
 local SpectrumPanel = {}
 local UIUtils = require("UIUtils")
 local ImGui = nil
+
+local function ReadComparison(state)
+  local slot=state.ref_slots and state.ref_slots[state.ref_active_slot or 1]
+  local available=slot and slot.path and slot.path~=""
+  if not available then state.spectrum_compare=false end
+  reaper.gmem_attach("RCC_ANALYZER_TAP")
+  if not state.spectrum_compare then
+    reaper.gmem_write(40000,0)
+    state.compare_data=nil; state.compare_hold=nil
+    return nil,available
+  end
+  local now=reaper.time_precise()
+  local identity=reaper.gmem_read(10100)
+  if state.compare_hold then
+    if state.compare_hold.identity==identity and state.compare_hold.path==slot.path then
+      reaper.gmem_write(40000,0)
+      return state.compare_hold,available
+    end
+    state.compare_hold=nil; state.compare_data=nil
+  end
+  reaper.gmem_write(40000,now)
+  local sequence=reaper.gmem_read(40010)
+  if sequence<=0 or reaper.gmem_read(40011)~=identity then
+    state.compare_data=nil
+    return nil,available
+  end
+  local data=state.compare_data
+  if not data or data.identity~=identity then
+    data={mix={},ref={},identity=identity,path=slot.path}; state.compare_data=data
+    state.compare_ref_smooth={}; state.smooth_spectrum={}; state.spectrum_peaks={}
+  end
+  if data.sequence~=sequence then
+    for i=1,128 do data.mix[i]=reaper.gmem_read(40099+i); data.ref[i]=reaper.gmem_read(40227+i) end
+    local mr,rr=reaper.gmem_read(40360),reaper.gmem_read(40361)
+    local target=(mr>0.00001 and rr>0.00001) and math.max(0.0631,math.min(15.8489,mr/rr)) or 1
+    data.match_gain=(data.match_gain or target)*0.9+target*0.1
+    data.sequence,data.updated=sequence,now
+  end
+  if now-(data.updated or 0)>0.5 then return nil,available end
+  return data,available
+end
+
+local function ToggleComparisonHold(state)
+  if state.compare_hold then state.compare_hold=nil; state.compare_data=nil; return end
+  local data=state.compare_frame
+  if not data then return end
+  local held={mix={},ref={},identity=data.identity,path=data.path,match_gain=data.match_gain}
+  for i=1,#data.mix do held.mix[i]=data.mix[i]; held.ref[i]=data.ref[i] end
+  state.compare_hold=held
+end
+local function DifferenceDb(mix,ref)
+  if not mix or not ref or mix<=1e-8 or ref<=1e-8 then return nil end
+  return 20*math.log(mix/ref)/math.log(10)
+end
+local function DrawDifference(ctx,draw_api,dl,mix,ref,x,y,width,height)
+  local left,right,top,bottom=x+8,x+width-24,y+25,y+height-16
+  if bottom<=top then return end
+  local function py(db) return bottom-(math.max(-18,math.min(18,db))+18)/36*(bottom-top) end
+  for _,db in ipairs({-12,-6,0,6,12}) do
+    local gy=py(db)
+    draw_api.line(dl,left,gy,right,gy,db==0 and 0x6B7B8799 or 0x242A30FF,1)
+    draw_api.text(dl,right+3,gy-5,0x8C94A0FF,db>0 and "+"..db or tostring(db))
+  end
+  local previous
+  local count=#mix
+  for i=1,count do
+    local px=left+(i-1)/math.max(1,count-1)*(right-left)
+    local db=DifferenceDb(mix[i],ref[i])
+    if db then
+      local gy=py(db)
+      if previous then draw_api.line(dl,previous.x,previous.y,px,gy,db>=0 and 0x5CFFB6FF or 0x77C9EFFF,1.6) end
+      previous={x=px,y=gy}
+    else previous=nil end
+  end
+  for _,item in ipairs({{0,"20"},{0.233,"100"},{0.566,"1k"},{0.899,"10k"}}) do
+    draw_api.text(dl,left+item[1]*(right-left),bottom+3,0x626C78FF,item[2])
+  end
+  draw_api.text(dl,left,top,0xA6AFBBFF,"MIX - REF / +/-18 dB")
+  if reaper.ImGui_IsMouseHoveringRect(ctx,left,top,right,bottom) then
+    local mx=reaper.ImGui_GetMousePos(ctx)
+    local norm=math.max(0,math.min(1,(mx-left)/math.max(1,right-left)))
+    local i=math.floor(norm*math.max(0,count-1)+1.5)
+    local db=DifferenceDb(mix[i],ref[i])
+    Help.Show(ctx,db and string.format("%.0f Hz | MIX - REF %+.2f dB\nPositive: more MIX. Negative: more REF. Visual level matching applies when MATCH is on.",20*1000^norm,db) or "Insufficient signal in one or both spectra")
+  end
+end
 
 function SpectrumPanel.SetImGui(imgui)
   ImGui = imgui
@@ -58,10 +145,10 @@ local function UpdateExpandAnimation(state, target)
   return UIUtils.EaseOutCubic(state.spectrum_expand_anim)
 end
 
-local GAUSS_CACHE = nil
+local GAUSS_CACHE = {}
 local function GetGaussWindow(size)
-  if GAUSS_CACHE and GAUSS_CACHE.size == size then
-    return GAUSS_CACHE.window
+  if GAUSS_CACHE[size] then
+    return GAUSS_CACHE[size]
   end
   local w = {}
   local sigma = math.max(1, size * 0.25)
@@ -74,7 +161,7 @@ local function GetGaussWindow(size)
     total = total + v
   end
   for i = 1, size do w[i] = w[i] / total end
-  GAUSS_CACHE = { size = size, window = w }
+  GAUSS_CACHE[size] = w
   return w
 end
 
@@ -144,15 +231,18 @@ local function FindPeakMarkers(spectrum_data, min_db, log_min, log_max)
   local count = #spectrum_data
   if count < 5 then return markers end
 
+  -- Pre-compute all Db values once (avoids 5x math.log per bin)
+  local db_cache = {}
+  for i = 1, count do
+    db_cache[i] = UIUtils.Db(spectrum_data[i] or 0)
+  end
+
   local candidates = {}
   for i = 3, count - 2 do
-    local db = UIUtils.Db(spectrum_data[i] or 0)
-    local left_db = UIUtils.Db(spectrum_data[i - 1] or 0)
-    local right_db = UIUtils.Db(spectrum_data[i + 1] or 0)
-    local shoulder_db = math.max(
-      UIUtils.Db(spectrum_data[i - 2] or 0),
-      UIUtils.Db(spectrum_data[i + 2] or 0)
-    )
+    local db = db_cache[i]
+    local left_db = db_cache[i - 1]
+    local right_db = db_cache[i + 1]
+    local shoulder_db = math.max(db_cache[i - 2], db_cache[i + 2])
 
     if db > min_db + 10 and db >= left_db and db >= right_db and db > shoulder_db + 0.4 then
       local norm = (i - 1) / math.max(1, count - 1)
@@ -248,19 +338,27 @@ local function RenderSpectrumCore(ctx, state, spectrum, x, y, width, height, sma
   local log_min = math.log(20)
   local log_max = math.log(20000)
 
+  -- Frequency, tilt and convolution bounds depend only on the preset/bin count.
+  local plan = state.spectrum_bin_plan
+  if not plan or plan.count ~= count or plan.preset ~= preset_cfg then
+    plan = {count = count, preset = preset_cfg}
+    for index = 1, count do
+      local norm = (index - 1) / math.max(1, count - 1)
+      local freq = math.exp(log_min + norm * (log_max - log_min))
+      local tilt_db = tilt_db_octave * (math.log(freq / 1000) / math.log(2))
+      local bw_frac = (0.015 + 0.06 * (1.0 - norm)) * preset_cfg.gauss_bw_scale
+      local bw = math.max(1, math.floor(count * bw_frac + 0.5))
+      local half = math.floor(bw * 0.5)
+      plan[index] = {scale = 10 ^ (tilt_db / 20), half = half, window = GetGaussWindow(bw),
+        lo = math.max(1, index - half), hi = math.min(count, index + half)}
+    end
+    state.spectrum_bin_plan = plan
+  end
+
   for index = 1, count do
-    local norm = (index - 1) / math.max(1, count - 1)
-    local freq = math.exp(log_min + norm * (log_max - log_min))
-
-    local tilt_db = tilt_db_octave * (math.log(freq / 1000) / math.log(2))
-    local scale = 10 ^ (tilt_db / 20)
-
-    local bw_frac = (0.015 + 0.06 * (1.0 - norm)) * preset_cfg.gauss_bw_scale
-    local bw = math.max(1, math.floor(count * bw_frac + 0.5))
-    local half = math.floor(bw * 0.5)
-    local win = GetGaussWindow(bw)
-    local lo = math.max(1, index - half)
-    local hi = math.min(count, index + half)
+    if not state.compare_hold then
+    local bin = plan[index]
+    local scale, half, win, lo, hi = bin.scale, bin.half, bin.window, bin.lo, bin.hi
     local wsum = 0
     for b = lo, hi do
       local wi = b - index + half + 1
@@ -273,11 +371,34 @@ local function RenderSpectrumCore(ctx, state, spectrum, x, y, width, height, sma
     processed_spectrum[index] = val_tilted
 
     state.spectrum_peaks[index] = math.max(val_tilted, (state.spectrum_peaks[index] or 0) * peak_decay_factor)
+    end
+  end
+  local compare=state.spectrum_compare and state.compare_frame
+  local ref_processed
+  if compare then
+    state.compare_ref_smooth=state.compare_ref_smooth or {}
+    state.compare_ref_processed=state.compare_ref_processed or {}
+    ref_processed=state.compare_ref_processed
+    local gain=state.spectrum_compare_match and compare.match_gain or 1
+    for index=1,count do
+      local bin=plan[index]
+      local value=0
+      for b=bin.lo,bin.hi do value=value+(compare.ref[b] or 0)*(bin.window[b-index+bin.half+1] or 0) end
+      local smooth=state.compare_hold and (state.compare_ref_smooth[index] or value) or
+        ((state.compare_ref_smooth[index] or value)*smooth_factor+value*(1-smooth_factor))
+      state.compare_ref_smooth[index]=smooth
+      ref_processed[index]=smooth*bin.scale*gain
+    end
   end
   for index = count + 1, #processed_spectrum do
     processed_spectrum[index] = nil
     state.spectrum_peaks[index] = nil
     state.smooth_spectrum[index] = nil
+  end
+  if state.spectrum_compare_diff and ref_processed then
+    DrawDifference(ctx,draw_api,draw_list,processed_spectrum,ref_processed,x,y,width,height)
+    if not is_zoomed then UIUtils.EndAnimatedPanelBodyClip(ctx,body_clip) end
+    return
   end
 
   local is_mhr = ImGui and ImGui.IsMouseHoveringRect or reaper.ImGui_IsMouseHoveringRect
@@ -313,6 +434,8 @@ local function RenderSpectrumCore(ctx, state, spectrum, x, y, width, height, sma
     state.spectrum_hover_mouse_y = nil
   end
 
+  -- A comparison must never freeze MIX alone while REF keeps moving.
+  if state.spectrum_compare then freeze_active=false end
   if freeze_active then
     UpdateSpectrumHoverHold(state, processed_spectrum, min_db, log_min, log_max)
   else
@@ -357,30 +480,73 @@ local function RenderSpectrumCore(ctx, state, spectrum, x, y, width, height, sma
     return math.max(plot_top, math.floor(plot_bot - (norm * plot_h)))
   end
 
-  local pts_px = {}
-  local pts_py = {}
-  local pts_ppy = {}
+  state.spectrum_plot = state.spectrum_plot or {x = {}, y = {}, peak_y = {}, db = {}, peak_db = {}}
+  local plot = state.spectrum_plot
+  local pts_px, pts_py, pts_ppy = plot.x, plot.y, plot.peak_y
+  local pts_db, pts_pdb = plot.db, plot.peak_db
   for index = 1, count do
     local norm = (index - 1) / math.max(1, count - 1)
+    local db = UIUtils.Db(display_spectrum[index] or 0)
+    local pdb = UIUtils.Db(state.spectrum_peaks[index] or 0)
     pts_px[index] = math.floor(x + (width * norm))
-    pts_py[index] = DbToY(UIUtils.Db(display_spectrum[index] or 0))
-    pts_ppy[index] = DbToY(UIUtils.Db(state.spectrum_peaks[index] or 0))
+    pts_py[index] = DbToY(db)
+    pts_ppy[index] = DbToY(pdb)
+    pts_db[index] = db
+    pts_pdb[index] = pdb
   end
 
-  for index = 1, count do
-    local px = pts_px[index]
-    local py = pts_py[index]
-    local ppy = pts_ppy[index]
-    local norm = (index - 1) / math.max(1, count - 1)
-
-    local fill_color = GetSpectrumZoneColor(norm, (UIUtils.Db(display_spectrum[index] or 0) - min_db) / (-min_db) * preset_cfg.fill_gain, (UIUtils.Db(state.spectrum_peaks[index] or 0) - min_db) / (-min_db) * preset_cfg.fill_gain)
-    draw_api.line(draw_list, px, plot_bot, px, py, fill_color, 1.0)
-
-    if index > 1 then
-      draw_api.line(draw_list, pts_px[index - 1], pts_ppy[index - 1], px, ppy, 0xFF9E3D66, 1.0)
-      draw_api.line(draw_list, pts_px[index - 1], pts_py[index - 1] + 1, px, py + 1, 0x0C1A10FF, 3)
-      draw_api.line(draw_list, pts_px[index - 1], pts_py[index - 1], px, py, UIUtils.COLOR.green, preset_cfg.curve_width)
+  -- Fill lines batched via PathStroke
+  if draw_api.path_line_to then
+    for index = 1, count do
+      local px = pts_px[index]
+      local py = pts_py[index]
+      local norm = (index - 1) / math.max(1, count - 1)
+      local fill_color = GetSpectrumZoneColor(norm, (pts_db[index] - min_db) / (-min_db) * preset_cfg.fill_gain, (pts_pdb[index] - min_db) / (-min_db) * preset_cfg.fill_gain)
+      -- Draw each fill line (vertical bar) - can't batch due to per-bin color
+      draw_api.line(draw_list, px, plot_bot, px, py, fill_color, 1.0)
     end
+  end
+
+  -- Curve lines batched via PathStroke
+  if draw_api.path_line_to and draw_api.path_stroke then
+    -- Peak curve
+    draw_api.path_clear(draw_list)
+    for index = 1, count do
+      draw_api.path_line_to(draw_list, pts_px[index], pts_ppy[index])
+    end
+    draw_api.path_stroke(draw_list, 0xFF9E3D66, nil, 1.0)
+
+    -- Shadow
+    draw_api.path_clear(draw_list)
+    for index = 1, count do
+      draw_api.path_line_to(draw_list, pts_px[index], pts_py[index] + 1)
+    end
+    draw_api.path_stroke(draw_list, 0x0C1A10FF, nil, 3)
+
+    -- Main curve
+    draw_api.path_clear(draw_list)
+    for index = 1, count do
+      draw_api.path_line_to(draw_list, pts_px[index], pts_py[index])
+    end
+    draw_api.path_stroke(draw_list, UIUtils.COLOR.green, nil, preset_cfg.curve_width)
+  else
+    -- Fallback: individual lines
+    for index = 2, count do
+      draw_api.line(draw_list, pts_px[index - 1], pts_ppy[index - 1], pts_px[index], pts_ppy[index], 0xFF9E3D66, 1.0)
+      draw_api.line(draw_list, pts_px[index - 1], pts_py[index - 1] + 1, pts_px[index], pts_py[index] + 1, 0x0C1A10FF, 3)
+      draw_api.line(draw_list, pts_px[index - 1], pts_py[index - 1], pts_px[index], pts_py[index], UIUtils.COLOR.green, preset_cfg.curve_width)
+    end
+  end
+
+  if ref_processed then
+    for i=2,count do
+      draw_api.line(draw_list,pts_px[i-1],DbToY(UIUtils.Db(ref_processed[i-1])),
+        pts_px[i],DbToY(UIUtils.Db(ref_processed[i])),0x77C9EFFF,1.6)
+    end
+    draw_api.text(draw_list,x+8,y+23,0x5CFFB6FF,"MIX")
+    draw_api.text(draw_list,x+36,y+23,0x77C9EFFF,"REF")
+  elseif state.spectrum_compare then
+    draw_api.text(draw_list,x+8,y+23,0x8C94A0FF,"Waiting for reference audio...")
   end
 
   -- Interactive Note & Frequency Crosshair
@@ -551,11 +717,15 @@ local function DrawPresetSelector(ctx, state, width)
 end
 
 function SpectrumPanel.Draw(ctx, state, spectrum, small_font, small_font_size)
+  local comparison,compare_available=ReadComparison(state)
+  state.compare_frame=comparison
+  if state.spectrum_compare then spectrum=comparison and comparison.mix or {} end
   local get_avail = ImGui and ImGui.GetContentRegionAvail or reaper.ImGui_GetContentRegionAvail
   local width = get_avail(ctx)
   state.spectrum_expanded = state.spectrum_expanded or false
   local anim = UpdateExpandAnimation(state, state.spectrum_expanded and 1.0 or 0.0)
-  local full_height = math.floor(126 + (252 - 126) * anim + 0.5)
+  local actions_h=state.spectrum_compare and 24 or 0
+  local full_height = math.floor(126 + (252 - 126) * anim + 0.5)+actions_h
   local height, _, collapse_anim = UIUtils.GetCollapsiblePanelHeight(state, "spectrum", full_height, 22)
   local draw_api = UIUtils.GetDrawApi()
 
@@ -569,7 +739,8 @@ function SpectrumPanel.Draw(ctx, state, spectrum, small_font, small_font_size)
   local bottom = y + height
   state.spectrum_preset = state.spectrum_preset or "mix"
 
-  RenderSpectrumCore(ctx, state, spectrum, x, y, width, height, small_font, small_font_size, false, collapse_anim)
+  local render_height=math.max(22,height-actions_h*collapse_anim)
+  RenderSpectrumCore(ctx, state, spectrum, x, y, width, render_height, small_font, small_font_size, false, collapse_anim)
 
   local set_csp = ImGui and ImGui.SetCursorScreenPos or reaper.ImGui_SetCursorScreenPos
   local inv_btn = ImGui and ImGui.InvisibleButton or reaper.ImGui_InvisibleButton
@@ -583,6 +754,9 @@ function SpectrumPanel.Draw(ctx, state, spectrum, small_font, small_font_size)
     local mast_x = right - 62
     local range_x = right - 30
     local preset_y = UIUtils.HeaderTextY(ctx, y, "MIX", small_font, small_font_size)
+    local compare_x=right-149
+    draw_api.text(draw_list,compare_x,preset_y,not compare_available and 0x474D55FF or
+      (state.spectrum_compare and 0x77C9EFFF or 0x767D8AFF),"COMPARE")
     draw_api.text(draw_list, mix_x, preset_y, state.spectrum_preset == "mix" and 0x5CFFB6FF or 0x767D8AFF, "MIX")
     draw_api.text(draw_list, mast_x, preset_y, state.spectrum_preset == "master" and 0x5CFFB6FF or 0x767D8AFF, "MAST")
 
@@ -591,29 +765,58 @@ function SpectrumPanel.Draw(ctx, state, spectrum, small_font, small_font_size)
     draw_api.text(draw_list, range_x, preset_y, 0x5CFFB6AA, range_label)
     pop_f(ctx)
 
+    set_csp(ctx,compare_x-2,y+1)
+    if Help.Button(ctx,"##spectrum_compare",54,17) and compare_available then
+      state.spectrum_compare=not state.spectrum_compare
+      state.compare_data=nil; state.compare_ref_smooth=nil; state.compare_hold=nil
+      state.smooth_spectrum={}; state.spectrum_peaks={}
+      if not state.spectrum_compare then reaper.gmem_write(40000,0) end
+    end
+    if reaper.ImGui_IsItemHovered(ctx) then
+      Help.Show(ctx,compare_available and "Overlay independent MIX / REF spectra (before headphone correction)." or "Load a reference into the active slot first.")
+    end
+
     set_csp(ctx, mix_x - 4, y + 1)
-    if inv_btn(ctx, "##spectrum_preset_mix", 30, 17) then
+    if Help.Button(ctx, "##spectrum_preset_mix", 30, 17) then
       state.spectrum_preset = "mix"
+      state.compare_hold=nil
     end
     set_csp(ctx, mast_x - 4, y + 1)
-    if inv_btn(ctx, "##spectrum_preset_master", 38, 17) then
+    if Help.Button(ctx, "##spectrum_preset_master", 38, 17) then
       state.spectrum_preset = "master"
+      state.compare_hold=nil
     end
     set_csp(ctx, range_x - 4, y + 1)
-    if inv_btn(ctx, "##spectrum_db_range", 46, 17) then
+    if Help.Button(ctx, "##spectrum_db_range", 46, 17) then
       state.spectrum_db_range = (state.spectrum_db_range % #DB_RANGES) + 1
     end
+  end
+
+  if state.spectrum_compare and collapse_anim>0.96 then
+    reaper.ImGui_PushFont(ctx,small_font,small_font_size or 10)
+    local action_y=y+render_height+3
+    local button_w=math.floor((width-18)/4)
+    local function action(i,label,active,callback,hint)
+      set_csp(ctx,x+(i-1)*(button_w+6),action_y)
+      if UIUtils.PremiumMonitorButton(ctx,label.."##compare_"..i,button_w,18,active) then callback() end
+      if reaper.ImGui_IsItemHovered(ctx) then Help.Show(ctx,hint) end
+    end
+    action(1,"OVERLAY",not state.spectrum_compare_diff,function() state.spectrum_compare_diff=false end,"Green: MIX. Blue: REF. Identical FFT and smoothing.")
+    action(2,"DIFF",state.spectrum_compare_diff,function() state.spectrum_compare_diff=true end,"MIX minus REF in dB. Missing/near-silent bins are not compared.")
+    action(3,"HOLD",state.compare_hold~=nil,function() ToggleComparisonHold(state) end,"Freeze both curves together. Extra FFT stops while held. Click again for live data.")
+    action(4,"MATCH",state.spectrum_compare_match,function() state.spectrum_compare_match=not state.spectrum_compare_match end,"Visual RMS matching only (+/-24 dB); playback audio is unchanged.")
+    reaper.ImGui_PopFont(ctx)
   end
 
   local plot_x = x + 7
   local plot_y = y + 27
   local plot_right = right - 7
-  local plot_bottom = bottom - 15
+  local plot_bottom = y+render_height-15
   local btn_w = math.max(1, plot_right - plot_x)
   local btn_h = math.max(1, plot_bottom - plot_y)
   if collapse_anim > 0.96 and btn_w > 0.001 and btn_h > 0.001 then
     set_csp(ctx, plot_x, plot_y)
-    if inv_btn(ctx, "##spectrum_expand_toggle", btn_w, btn_h) then
+    if Help.Button(ctx, "##spectrum_expand_toggle", btn_w, btn_h) then
       state.spectrum_expanded = not state.spectrum_expanded
     end
     local is_hov = ImGui and ImGui.IsItemHovered or reaper.ImGui_IsItemHovered

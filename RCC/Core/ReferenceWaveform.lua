@@ -1,6 +1,15 @@
 local ReferenceWaveform = {}
 
 local cache = {}
+local pending = {}
+if reaper.atexit then
+  reaper.atexit(function()
+    for _, job in pairs(pending) do
+      if job.building then pcall(reaper.PCM_Source_BuildPeaks, job.source, 2) end
+      if reaper.PCM_Source_Destroy then reaper.PCM_Source_Destroy(job.source) end
+    end
+  end)
+end
 
 local function EstimateLoudness(points)
   if not points or #points == 0 then return -14.0 end
@@ -71,6 +80,7 @@ local function ReadSample(data, pos, audio_format, bits)
 end
 
 local function ParseWave(path, point_count)
+  if not path:lower():match("%.wav$") then return nil, "Use REAPER decoder" end
   local file = io.open(path, "rb")
   if not file then
     return nil, "Cannot open reference file"
@@ -171,13 +181,31 @@ local function ParseViaReaperSource(path, point_count)
     return nil, "REAPER preview API unavailable"
   end
 
-  local source = reaper.PCM_Source_CreateFromFile(path)
+  local key = path .. "|" .. tostring(point_count or 256)
+  local job = pending[key]
+  local source = job and job.source or reaper.PCM_Source_CreateFromFile(path)
   if not source then
     return nil, "Cannot create REAPER source"
   end
 
+  if not job then
+    job = { source = source }
+    pending[key] = job
+    if reaper.PCM_Source_BuildPeaks then
+      local build_ok, remaining = pcall(reaper.PCM_Source_BuildPeaks, source, 0)
+      job.building = build_ok and remaining ~= 0
+    end
+  end
+  if job.building then
+    local build_ok, remaining = pcall(reaper.PCM_Source_BuildPeaks, source, 1)
+    if build_ok and remaining ~= 0 then return nil, "Preparing reference waveform..." end
+    pcall(reaper.PCM_Source_BuildPeaks, source, 2)
+    job.building = false
+  end
+
   local ok, length = pcall(reaper.GetMediaSourceLength, source)
   if not ok or not length or length <= 0 then
+    pending[key] = nil
     if reaper.PCM_Source_Destroy then reaper.PCM_Source_Destroy(source) end
     return nil, "Cannot read source length"
   end
@@ -186,13 +214,21 @@ local function ParseViaReaperSource(path, point_count)
   local sample_count = point_count or 256
   local buffer = reaper.new_array(sample_count * channels * 2)
   local peakrate = sample_count / length
-  local peak_ok = pcall(reaper.PCM_Source_GetPeaks, source, peakrate, 0.0, channels, sample_count, 0, buffer)
+  local peak_ok, peak_result = pcall(reaper.PCM_Source_GetPeaks, source, peakrate, 0.0, channels, sample_count, 0, buffer)
+
+  if peak_ok and peak_result and (peak_result & 0xFFFFF) == 0 then
+    -- Some decoders return no peaks during initialisation. Retain the source
+    -- for the next UI tick instead of restarting the decoder every frame.
+    job.retries = (job.retries or 0) + 1
+    if job.retries < 60 then return nil, "Preparing reference waveform..." end
+  end
+  pending[key] = nil
 
   if reaper.PCM_Source_Destroy then
     reaper.PCM_Source_Destroy(source)
   end
 
-  if not peak_ok then
+  if not peak_ok or not peak_result or (peak_result & 0xFFFFF) == 0 then
     return nil, "Cannot read source peaks"
   end
 
@@ -207,8 +243,8 @@ local function ParseViaReaperSource(path, point_count)
     local r_max = values[idx + 2] or l_max
     local l_min = values[min_offset + idx + 1] or -l_max
     local r_min = values[min_offset + idx + 2] or -r_max
-    local max_v = (l_max + r_max) * 0.5
-    local min_v = (l_min + r_min) * 0.5
+    local max_v = math.max(0, l_max, r_max)
+    local min_v = math.min(0, l_min, r_min)
 
     if math.abs(max_v) > 0.000001 or math.abs(min_v) > 0.000001 then
       has_signal = true

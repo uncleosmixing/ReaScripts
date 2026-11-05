@@ -10,49 +10,151 @@ Dockable monitoring, metering, reference playback and headphone correction contr
 
 Requires ReaImGui.
 
+RCC 2.0 adds Sample and FX browsers, MIX/REF comparison, a tuner and AutoEq profile browsing.
+Sample preview requires SWS. Plugin screenshot capture requires js_ReaScriptAPI.
+
 Includes Russian and English PDF user manuals.
+The manuals cover the earlier version and do not yet describe every 2.0 feature.
 
 Roof|control is bundled as an MIT-licensed third-party component by Ilya-audio / Ilya Kuznetsov:
 https://github.com/Ilya-audio/roof_control
         ]]></description>
       </metadata>
       <version name="1.0.3" author="Uncle Os">
-        <source main="main">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/main/RCC/RCC.lua</source>
-        <source file="Core/AnalyzerTap.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/main/RCC/Core/AnalyzerTap.lua</source>
-        <source file="Core/GmemBridge.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/main/RCC/Core/GmemBridge.lua</source>
-        <source file="Core/GmemRead.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/main/RCC/Core/GmemRead.lua</source>
-        <source file="Core/HeadphoneCalibrationManager.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/main/RCC/Core/HeadphoneCalibrationManager.lua</source>
-        <source file="Core/METERING_VALIDATION.md">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/main/RCC/Core/METERING_VALIDATION.md</source>
-        <source file="Core/MeteringConfig.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/main/RCC/Core/MeteringConfig.lua</source>
-        <source file="Core/MeteringSpec.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/main/RCC/Core/MeteringSpec.lua</source>
-        <source file="Core/MonitorFxChain.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/main/RCC/Core/MonitorFxChain.lua</source>
-        <source file="Core/MonitorManager.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/main/RCC/Core/MonitorManager.lua</source>
-        <source file="Core/MonitorMatrix.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/main/RCC/Core/MonitorMatrix.lua</source>
-        <source file="Core/PostCalMeter.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/main/RCC/Core/PostCalMeter.lua</source>
-        <source file="Core/ReferencePlayer.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/main/RCC/Core/ReferencePlayer.lua</source>
-        <source file="Core/ReferenceWaveform.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/main/RCC/Core/ReferenceWaveform.lua</source>
-        <source file="Core/RoofControlInstaller.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/main/RCC/Core/RoofControlInstaller.lua</source>
-        <source file="Core/RoofControlManager.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/main/RCC/Core/RoofControlManager.lua</source>
-        <source file="Docs/Room_Control_Center_Manual_EN.pdf">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/main/RCC/Docs/Room_Control_Center_Manual_EN.pdf</source>
-        <source file="Docs/Room_Control_Center_Manual_RU.pdf">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/main/RCC/Docs/Room_Control_Center_Manual_RU.pdf</source>
-        <source file="Shared/RCC_LOOK_AND_FEEL.md">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/main/RCC/Shared/RCC_LOOK_AND_FEEL.md</source>
-        <source file="Shared/RCCConfig.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/main/RCC/Shared/RCCConfig.lua</source>
-        <source file="Shared/RCCModule.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/main/RCC/Shared/RCCModule.lua</source>
-        <source file="Shared/RCCTheme.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/main/RCC/Shared/RCCTheme.lua</source>
-        <source file="Shared/RCCUI.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/main/RCC/Shared/RCCUI.lua</source>
-        <source file="Shared/RCCUIKit.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/main/RCC/Shared/RCCUIKit.lua</source>
-        <source file="Shared/RCCUIUtils.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/main/RCC/Shared/RCCUIUtils.lua</source>
-        <source file="UI/HeadphoneCalPanel.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/main/RCC/UI/HeadphoneCalPanel.lua</source>
-        <source file="UI/LevelBar.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/main/RCC/UI/LevelBar.lua</source>
-        <source file="UI/LevelPanel.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/main/RCC/UI/LevelPanel.lua</source>
-        <source file="UI/MonitorControlPanel.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/main/RCC/UI/MonitorControlPanel.lua</source>
-        <source file="UI/MonitorPanel.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/main/RCC/UI/MonitorPanel.lua</source>
-        <source file="UI/ReferencePanel.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/main/RCC/UI/ReferencePanel.lua</source>
-        <source file="UI/SpatialPanel.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/main/RCC/UI/SpatialPanel.lua</source>
-        <source file="UI/SpectrumPanel.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/main/RCC/UI/SpectrumPanel.lua</source>
-        <source file="UI/UIKit.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/main/RCC/UI/UIKit.lua</source>
-        <source file="UI/UIUtils.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/main/RCC/UI/UIUtils.lua</source>
-        <source file="UI/WaveformPanel.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/main/RCC/UI/WaveformPanel.lua</source>
+        <source main="main">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/d252a8cb3d191c309d95dc38c5a066850261773b/RCC/RCC.lua</source>
+        <source file="Core/AnalyzerTap.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/d252a8cb3d191c309d95dc38c5a066850261773b/RCC/Core/AnalyzerTap.lua</source>
+        <source file="Core/GmemBridge.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/d252a8cb3d191c309d95dc38c5a066850261773b/RCC/Core/GmemBridge.lua</source>
+        <source file="Core/GmemRead.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/d252a8cb3d191c309d95dc38c5a066850261773b/RCC/Core/GmemRead.lua</source>
+        <source file="Core/HeadphoneCalibrationManager.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/d252a8cb3d191c309d95dc38c5a066850261773b/RCC/Core/HeadphoneCalibrationManager.lua</source>
+        <source file="Core/METERING_VALIDATION.md">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/d252a8cb3d191c309d95dc38c5a066850261773b/RCC/Core/METERING_VALIDATION.md</source>
+        <source file="Core/MeteringConfig.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/d252a8cb3d191c309d95dc38c5a066850261773b/RCC/Core/MeteringConfig.lua</source>
+        <source file="Core/MeteringSpec.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/d252a8cb3d191c309d95dc38c5a066850261773b/RCC/Core/MeteringSpec.lua</source>
+        <source file="Core/MonitorFxChain.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/d252a8cb3d191c309d95dc38c5a066850261773b/RCC/Core/MonitorFxChain.lua</source>
+        <source file="Core/MonitorManager.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/d252a8cb3d191c309d95dc38c5a066850261773b/RCC/Core/MonitorManager.lua</source>
+        <source file="Core/MonitorMatrix.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/d252a8cb3d191c309d95dc38c5a066850261773b/RCC/Core/MonitorMatrix.lua</source>
+        <source file="Core/PostCalMeter.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/d252a8cb3d191c309d95dc38c5a066850261773b/RCC/Core/PostCalMeter.lua</source>
+        <source file="Core/ReferencePlayer.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/d252a8cb3d191c309d95dc38c5a066850261773b/RCC/Core/ReferencePlayer.lua</source>
+        <source file="Core/ReferenceWaveform.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/d252a8cb3d191c309d95dc38c5a066850261773b/RCC/Core/ReferenceWaveform.lua</source>
+        <source file="Core/RoofControlInstaller.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/d252a8cb3d191c309d95dc38c5a066850261773b/RCC/Core/RoofControlInstaller.lua</source>
+        <source file="Core/RoofControlManager.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/d252a8cb3d191c309d95dc38c5a066850261773b/RCC/Core/RoofControlManager.lua</source>
+        <source file="Docs/Room_Control_Center_Manual_EN.pdf">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/d252a8cb3d191c309d95dc38c5a066850261773b/RCC/Docs/Room_Control_Center_Manual_EN.pdf</source>
+        <source file="Docs/Room_Control_Center_Manual_RU.pdf">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/d252a8cb3d191c309d95dc38c5a066850261773b/RCC/Docs/Room_Control_Center_Manual_RU.pdf</source>
+        <source file="Shared/RCC_LOOK_AND_FEEL.md">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/d252a8cb3d191c309d95dc38c5a066850261773b/RCC/Shared/RCC_LOOK_AND_FEEL.md</source>
+        <source file="Shared/RCCConfig.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/d252a8cb3d191c309d95dc38c5a066850261773b/RCC/Shared/RCCConfig.lua</source>
+        <source file="Shared/RCCModule.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/d252a8cb3d191c309d95dc38c5a066850261773b/RCC/Shared/RCCModule.lua</source>
+        <source file="Shared/RCCTheme.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/d252a8cb3d191c309d95dc38c5a066850261773b/RCC/Shared/RCCTheme.lua</source>
+        <source file="Shared/RCCUI.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/d252a8cb3d191c309d95dc38c5a066850261773b/RCC/Shared/RCCUI.lua</source>
+        <source file="Shared/RCCUIKit.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/d252a8cb3d191c309d95dc38c5a066850261773b/RCC/Shared/RCCUIKit.lua</source>
+        <source file="Shared/RCCUIUtils.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/d252a8cb3d191c309d95dc38c5a066850261773b/RCC/Shared/RCCUIUtils.lua</source>
+        <source file="UI/HeadphoneCalPanel.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/d252a8cb3d191c309d95dc38c5a066850261773b/RCC/UI/HeadphoneCalPanel.lua</source>
+        <source file="UI/LevelBar.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/d252a8cb3d191c309d95dc38c5a066850261773b/RCC/UI/LevelBar.lua</source>
+        <source file="UI/LevelPanel.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/d252a8cb3d191c309d95dc38c5a066850261773b/RCC/UI/LevelPanel.lua</source>
+        <source file="UI/MonitorControlPanel.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/d252a8cb3d191c309d95dc38c5a066850261773b/RCC/UI/MonitorControlPanel.lua</source>
+        <source file="UI/MonitorPanel.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/d252a8cb3d191c309d95dc38c5a066850261773b/RCC/UI/MonitorPanel.lua</source>
+        <source file="UI/ReferencePanel.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/d252a8cb3d191c309d95dc38c5a066850261773b/RCC/UI/ReferencePanel.lua</source>
+        <source file="UI/SpatialPanel.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/d252a8cb3d191c309d95dc38c5a066850261773b/RCC/UI/SpatialPanel.lua</source>
+        <source file="UI/SpectrumPanel.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/d252a8cb3d191c309d95dc38c5a066850261773b/RCC/UI/SpectrumPanel.lua</source>
+        <source file="UI/UIKit.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/d252a8cb3d191c309d95dc38c5a066850261773b/RCC/UI/UIKit.lua</source>
+        <source file="UI/UIUtils.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/d252a8cb3d191c309d95dc38c5a066850261773b/RCC/UI/UIUtils.lua</source>
+        <source file="UI/WaveformPanel.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/d252a8cb3d191c309d95dc38c5a066850261773b/RCC/UI/WaveformPanel.lua</source>
+      </version>
+      <version name="2.0.0" author="Uncle Os">
+        <changelog><![CDATA[Sample and FX browsers; plugin screenshots and track drag-and-drop.
+MIX/REF spectrum and loudness comparison, tuner, AutoEq profile browser.
+Native startup, toolbar toggle, shared tooltips and waveform/performance improvements.]]></changelog>
+        <source file="Core/AnalyzerTap.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/Core/AnalyzerTap.lua</source>
+        <source file="Core/AutoEqAssets.ps1">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/Core/AutoEqAssets.ps1</source>
+        <source file="Core/AutoEqCatalog.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/Core/AutoEqCatalog.lua</source>
+        <source file="Core/CpuMonitor.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/Core/CpuMonitor.lua</source>
+        <source file="Core/FXCapture.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/Core/FXCapture.lua</source>
+        <source file="Core/FXCatalog.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/Core/FXCatalog.lua</source>
+        <source file="Core/GmemBridge.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/Core/GmemBridge.lua</source>
+        <source file="Core/GmemRead.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/Core/GmemRead.lua</source>
+        <source file="Core/HeadphoneCalibrationManager.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/Core/HeadphoneCalibrationManager.lua</source>
+        <source file="Core/LevelCompare.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/Core/LevelCompare.lua</source>
+        <source file="Core/METERING_VALIDATION.md">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/Core/METERING_VALIDATION.md</source>
+        <source file="Core/MeteringConfig.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/Core/MeteringConfig.lua</source>
+        <source file="Core/MeteringSpec.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/Core/MeteringSpec.lua</source>
+        <source file="Core/MonitorFxChain.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/Core/MonitorFxChain.lua</source>
+        <source file="Core/MonitorManager.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/Core/MonitorManager.lua</source>
+        <source file="Core/MonitorMatrix.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/Core/MonitorMatrix.lua</source>
+        <source file="Core/PostCalMeter.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/Core/PostCalMeter.lua</source>
+        <source file="Core/RCCStartup.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/Core/RCCStartup.lua</source>
+        <source file="Core/ReferencePlayer.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/Core/ReferencePlayer.lua</source>
+        <source file="Core/ReferenceWaveform.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/Core/ReferenceWaveform.lua</source>
+        <source file="Core/RoofControlInstaller.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/Core/RoofControlInstaller.lua</source>
+        <source file="Core/RoofControlManager.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/Core/RoofControlManager.lua</source>
+        <source file="Core/TunerDetector.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/Core/TunerDetector.lua</source>
+        <source file="Docs/Room_Control_Center_Manual_EN.pdf">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/Docs/Room_Control_Center_Manual_EN.pdf</source>
+        <source file="Docs/Room_Control_Center_Manual_RU.pdf">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/Docs/Room_Control_Center_Manual_RU.pdf</source>
+        <source main="main">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/RCC.lua</source>
+        <source file="Shared/RCCConfig.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/Shared/RCCConfig.lua</source>
+        <source file="Shared/RCCHeadphonePhoto.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/Shared/RCCHeadphonePhoto.lua</source>
+        <source file="Shared/RCCHelp.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/Shared/RCCHelp.lua</source>
+        <source file="Shared/RCCModule.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/Shared/RCCModule.lua</source>
+        <source file="Shared/RCCResponsePlot.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/Shared/RCCResponsePlot.lua</source>
+        <source file="Shared/RCCTheme.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/Shared/RCCTheme.lua</source>
+        <source file="Shared/RCCUI.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/Shared/RCCUI.lua</source>
+        <source file="Shared/RCCUIKit.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/Shared/RCCUIKit.lua</source>
+        <source file="Shared/RCCUIUtils.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/Shared/RCCUIUtils.lua</source>
+        <source file="Shared/RCCWindowStyle.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/Shared/RCCWindowStyle.lua</source>
+        <source file="Shared/RCC_LOOK_AND_FEEL.md">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/Shared/RCC_LOOK_AND_FEEL.md</source>
+        <source file="Shared/WaveformRender.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/Shared/WaveformRender.lua</source>
+        <source file="ThirdParty/roof_control/Data/roof_control/gui/background.png">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/ThirdParty/roof_control/Data/roof_control/gui/background.png</source>
+        <source file="ThirdParty/roof_control/Data/roof_control/gui/background_dark.png">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/ThirdParty/roof_control/Data/roof_control/gui/background_dark.png</source>
+        <source file="ThirdParty/roof_control/Data/roof_control/gui/bypass.png">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/ThirdParty/roof_control/Data/roof_control/gui/bypass.png</source>
+        <source file="ThirdParty/roof_control/Data/roof_control/gui/bypass_select.png">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/ThirdParty/roof_control/Data/roof_control/gui/bypass_select.png</source>
+        <source file="ThirdParty/roof_control/Data/roof_control/gui/config.png">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/ThirdParty/roof_control/Data/roof_control/gui/config.png</source>
+        <source file="ThirdParty/roof_control/Data/roof_control/gui/cubes.png">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/ThirdParty/roof_control/Data/roof_control/gui/cubes.png</source>
+        <source file="ThirdParty/roof_control/Data/roof_control/gui/cubes_on.png">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/ThirdParty/roof_control/Data/roof_control/gui/cubes_on.png</source>
+        <source file="ThirdParty/roof_control/Data/roof_control/gui/fullrange.png">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/ThirdParty/roof_control/Data/roof_control/gui/fullrange.png</source>
+        <source file="ThirdParty/roof_control/Data/roof_control/gui/fullrange_on.png">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/ThirdParty/roof_control/Data/roof_control/gui/fullrange_on.png</source>
+        <source file="ThirdParty/roof_control/Data/roof_control/gui/fullrange_select.png">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/ThirdParty/roof_control/Data/roof_control/gui/fullrange_select.png</source>
+        <source file="ThirdParty/roof_control/Data/roof_control/gui/main.png">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/ThirdParty/roof_control/Data/roof_control/gui/main.png</source>
+        <source file="ThirdParty/roof_control/Data/roof_control/gui/main_on.png">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/ThirdParty/roof_control/Data/roof_control/gui/main_on.png</source>
+        <source file="ThirdParty/roof_control/Data/roof_control/gui/slew.png">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/ThirdParty/roof_control/Data/roof_control/gui/slew.png</source>
+        <source file="ThirdParty/roof_control/Data/roof_control/gui/slew_on.png">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/ThirdParty/roof_control/Data/roof_control/gui/slew_on.png</source>
+        <source file="ThirdParty/roof_control/Data/roof_control/gui/smartphone.png">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/ThirdParty/roof_control/Data/roof_control/gui/smartphone.png</source>
+        <source file="ThirdParty/roof_control/Data/roof_control/gui/smartphone_on.png">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/ThirdParty/roof_control/Data/roof_control/gui/smartphone_on.png</source>
+        <source file="ThirdParty/roof_control/Data/roof_control/gui/sub.png">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/ThirdParty/roof_control/Data/roof_control/gui/sub.png</source>
+        <source file="ThirdParty/roof_control/Data/roof_control/gui/sub_on.png">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/ThirdParty/roof_control/Data/roof_control/gui/sub_on.png</source>
+        <source file="ThirdParty/roof_control/Data/roof_control/gui/vinyl.png">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/ThirdParty/roof_control/Data/roof_control/gui/vinyl.png</source>
+        <source file="ThirdParty/roof_control/Data/roof_control/gui/vinyl_on.png">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/ThirdParty/roof_control/Data/roof_control/gui/vinyl_on.png</source>
+        <source file="ThirdParty/roof_control/Data/roof_control/hp.db">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/ThirdParty/roof_control/Data/roof_control/hp.db</source>
+        <source file="ThirdParty/roof_control/Data/toolbar_icons/toolbar_roof_control_cube.png">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/ThirdParty/roof_control/Data/toolbar_icons/toolbar_roof_control_cube.png</source>
+        <source file="ThirdParty/roof_control/Data/toolbar_icons/toolbar_roof_control_full.png">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/ThirdParty/roof_control/Data/toolbar_icons/toolbar_roof_control_full.png</source>
+        <source file="ThirdParty/roof_control/Data/toolbar_icons/toolbar_roof_control_main.png">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/ThirdParty/roof_control/Data/toolbar_icons/toolbar_roof_control_main.png</source>
+        <source file="ThirdParty/roof_control/Data/toolbar_icons/toolbar_roof_control_slew.png">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/ThirdParty/roof_control/Data/toolbar_icons/toolbar_roof_control_slew.png</source>
+        <source file="ThirdParty/roof_control/Data/toolbar_icons/toolbar_roof_control_smartphone.png">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/ThirdParty/roof_control/Data/toolbar_icons/toolbar_roof_control_smartphone.png</source>
+        <source file="ThirdParty/roof_control/Data/toolbar_icons/toolbar_roof_control_sub.png">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/ThirdParty/roof_control/Data/toolbar_icons/toolbar_roof_control_sub.png</source>
+        <source file="ThirdParty/roof_control/Data/toolbar_icons/toolbar_roof_control_vinyl.png">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/ThirdParty/roof_control/Data/toolbar_icons/toolbar_roof_control_vinyl.png</source>
+        <source file="ThirdParty/roof_control/Effects/roof_control/roof_control">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/ThirdParty/roof_control/Effects/roof_control/roof_control</source>
+        <source file="ThirdParty/roof_control/LICENSE">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/ThirdParty/roof_control/LICENSE</source>
+        <source file="ThirdParty/roof_control/README.md">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/ThirdParty/roof_control/README.md</source>
+        <source file="ThirdParty/roof_control/Scripts/roof_control/roof_bubrik.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/ThirdParty/roof_control/Scripts/roof_control/roof_bubrik.lua</source>
+        <source file="ThirdParty/roof_control/Scripts/roof_control/roof_control_bypass.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/ThirdParty/roof_control/Scripts/roof_control/roof_control_bypass.lua</source>
+        <source file="ThirdParty/roof_control/Scripts/roof_control/roof_control_cubes.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/ThirdParty/roof_control/Scripts/roof_control/roof_control_cubes.lua</source>
+        <source file="ThirdParty/roof_control/Scripts/roof_control/roof_control_enable.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/ThirdParty/roof_control/Scripts/roof_control/roof_control_enable.lua</source>
+        <source file="ThirdParty/roof_control/Scripts/roof_control/roof_control_fullrange.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/ThirdParty/roof_control/Scripts/roof_control/roof_control_fullrange.lua</source>
+        <source file="ThirdParty/roof_control/Scripts/roof_control/roof_control_main.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/ThirdParty/roof_control/Scripts/roof_control/roof_control_main.lua</source>
+        <source file="ThirdParty/roof_control/Scripts/roof_control/roof_control_slew.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/ThirdParty/roof_control/Scripts/roof_control/roof_control_slew.lua</source>
+        <source file="ThirdParty/roof_control/Scripts/roof_control/roof_control_smartphone.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/ThirdParty/roof_control/Scripts/roof_control/roof_control_smartphone.lua</source>
+        <source file="ThirdParty/roof_control/Scripts/roof_control/roof_control_subwoofer.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/ThirdParty/roof_control/Scripts/roof_control/roof_control_subwoofer.lua</source>
+        <source file="ThirdParty/roof_control/Scripts/roof_control/roof_control_vinyl.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/ThirdParty/roof_control/Scripts/roof_control/roof_control_vinyl.lua</source>
+        <source file="UI/FXBrowserPanel.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/UI/FXBrowserPanel.lua</source>
+        <source file="UI/HeadphoneCalPanel.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/UI/HeadphoneCalPanel.lua</source>
+        <source file="UI/LevelBar.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/UI/LevelBar.lua</source>
+        <source file="UI/LevelPanel.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/UI/LevelPanel.lua</source>
+        <source file="UI/MonitorControlPanel.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/UI/MonitorControlPanel.lua</source>
+        <source file="UI/MonitorPanel.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/UI/MonitorPanel.lua</source>
+        <source file="UI/ReferencePanel.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/UI/ReferencePanel.lua</source>
+        <source file="UI/SampleBrowserPanel.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/UI/SampleBrowserPanel.lua</source>
+        <source file="UI/SpatialPanel.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/UI/SpatialPanel.lua</source>
+        <source file="UI/SpectrumPanel.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/UI/SpectrumPanel.lua</source>
+        <source file="UI/TunerPanel.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/UI/TunerPanel.lua</source>
+        <source file="UI/UIKit.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/UI/UIKit.lua</source>
+        <source file="UI/UIUtils.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/UI/UIUtils.lua</source>
+        <source file="UI/WaveformPanel.lua">https://raw.githubusercontent.com/uncleosmixing/ReaScripts/rcc-v2.0.0/RCC/UI/WaveformPanel.lua</source>
       </version>
     </reapack>
   </category>

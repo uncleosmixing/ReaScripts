@@ -1,3 +1,4 @@
+local Help=require("RCCHelp")
 local SpatialPanel = {}
 local UIUtils = require("UIUtils")
 local ImGui = nil
@@ -103,8 +104,9 @@ local function DrawSpatialContextMenu(ctx, state)
   end_popup(ctx)
 end
 
-local function DrawGoniometerHeatmap(ctx, draw_list, draw_api, scope, center_x, center_y, radius, gain, trail_length)
-  local grid = {}
+local function DrawGoniometerHeatmap(ctx, state, draw_list, draw_api, scope, center_x, center_y, radius, gain, trail_length)
+  state.spatial_heatmap_grid = state.spatial_heatmap_grid or {}
+  local grid = state.spatial_heatmap_grid
   for i = 1, HEATMAP_SIZE * HEATMAP_SIZE do
     grid[i] = 0
   end
@@ -248,7 +250,7 @@ function SpatialPanel.Draw(ctx, state, analyzer, small_font, small_font_size)
   end
 
   if state.spatial_display_mode == "heatmap" then
-    DrawGoniometerHeatmap(ctx, draw_list, draw_api, scope, center_x, center_y, radius, gain, trail_length)
+    DrawGoniometerHeatmap(ctx, state, draw_list, draw_api, scope, center_x, center_y, radius, gain, trail_length)
   else
     for index = 1, #scope do
       local point = scope[index]
@@ -425,7 +427,7 @@ function SpatialPanel.Draw(ctx, state, analyzer, small_font, small_font_size)
   local inv_btn = ImGui and ImGui.InvisibleButton or reaper.ImGui_InvisibleButton
   if collapse_anim > 0.96 then
     set_csp(ctx, center_x - radius, center_y - radius)
-    if inv_btn(ctx, "##spatial_expand_toggle", radius * 2, radius * 2) then
+    if Help.Button(ctx, "##spatial_expand_toggle", radius * 2, radius * 2) then
       state.spatial_expanded = not state.spatial_expanded
     end
     local is_hov = ImGui and ImGui.IsItemHovered or reaper.ImGui_IsItemHovered

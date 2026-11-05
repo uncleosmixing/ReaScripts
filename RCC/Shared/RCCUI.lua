@@ -1,4 +1,5 @@
 local Theme = require("RCCTheme")
+local Help = require("RCCHelp")
 local Config = require("RCCConfig")
 
 local UI = {}
@@ -292,6 +293,7 @@ function UI.DrawMiniKnob(ImGui, ctx, C, id, x, y, w, h, value, active, disabled)
 end
 
 function UI.DrawTooltip(ImGui, ctx, C, font_small, text)
+  if not Help.Enabled() then return end
   if not text or text == "" or not ImGui.IsItemHovered(ctx) then return end
   ImGui.PushStyleColor(ctx, ImGui.Col_PopupBg, 0x0D1015F4)
   ImGui.PushStyleColor(ctx, ImGui.Col_Border, 0xFFFFFF18)

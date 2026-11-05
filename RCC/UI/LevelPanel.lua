@@ -1,7 +1,9 @@
+local Help=require("RCCHelp")
 local LevelPanel = {}
 local UIUtils = require("UIUtils")
 local MeteringConfig = require("MeteringConfig")
 local LevelBar = require("LevelBar")
+local LevelCompare = require("LevelCompare")
 
 local METERING_MODES = MeteringConfig.METERING_MODES
 local METERING_MODE_LABELS = MeteringConfig.METERING_MODE_LABELS
@@ -140,7 +142,8 @@ end
 
 function LevelPanel.Draw(ctx, state, analyzer, manager, small_font, small_font_size)
   local width = reaper.ImGui_GetContentRegionAvail(ctx)
-  local full_height = 112
+  if not LevelCompare.Available(state) then state.level_compare=false end
+  local full_height = state.level_compare and 164 or 112
   local height, _, collapse_anim = UIUtils.GetCollapsiblePanelHeight(state, "level_loudness", full_height, 22)
   local draw_api = UIUtils.GetDrawApi()
 
@@ -156,6 +159,60 @@ function LevelPanel.Draw(ctx, state, analyzer, manager, small_font, small_font_s
   UIUtils.DrawInstrumentPanel(draw_list, draw_api, x, y, right, bottom, 6.0)
   UIUtils.DrawCollapsibleModuleLabel(ctx, draw_list, draw_api, x, y, "LEVEL & LOUDNESS", "level_loudness", state, small_font, small_font_size)
 
+  if small_font then reaper.ImGui_PushFont(ctx,small_font,small_font_size) end
+  local compare_available=LevelCompare.Available(state)
+  local compare_color=not compare_available and 0x474D55FF or
+    (state.level_compare and 0x77C9EFFF or 0x767D8AFF)
+  UIUtils.CenterTextInRect(ctx,draw_list,right-102,y+1,44,17,"CMP",compare_color,small_font,small_font_size)
+  reaper.ImGui_SetCursorScreenPos(ctx,right-102,y+1)
+  if reaper.ImGui_InvisibleButton(ctx,"CMP##levels",44,17) and compare_available then
+    state.level_compare=not state.level_compare
+    state.level_compare_data=nil; state.level_compare_hold=nil
+  end
+  if reaper.ImGui_IsItemHovered(ctx) then
+    Help.Show(ctx,LevelCompare.Available(state) and "Compare MIX / REF before monitoring correction. REF includes its player gain/mono setting. Spectrum MATCH does not apply." or "Load a reference into the active slot first.")
+  end
+  local paired=LevelCompare.Read(state,collapse_anim>0.96)
+  if state.level_compare then
+    reaper.ImGui_SetCursorScreenPos(ctx,right-52,y+2)
+    if UIUtils.PremiumMonitorButton(ctx,"HOLD##levels",44,18,state.level_compare_hold~=nil) then LevelCompare.ToggleHold(state,paired) end
+  end
+  if small_font then reaper.ImGui_PopFont(ctx) end
+  reaper.ImGui_SetCursorScreenPos(ctx,x,y)
+  if state.level_compare then
+    local clipped=UIUtils.BeginAnimatedPanelBodyClip(ctx,x,y,right,bottom,collapse_anim)
+    if clipped then
+      local label_w=70
+      local cw=(width-16-label_w)/3
+      local first=x+8+label_w
+      local function cell(text,column,by,color)
+        local bx=first+(column-1)*cw
+        reaper.ImGui_DrawList_AddRectFilled(draw_list,bx+2,by,bx+cw-2,by+18,0x11171DFF,4)
+        UIUtils.CenterTextInRect(ctx,draw_list,bx,by,cw,18,text,color,small_font,small_font_size)
+      end
+      cell("MIX",1,y+25,0x5CFFB6FF); cell("REF",2,y+25,0x77C9EFFF); cell("MIX-REF",3,y+25,0xA6AFBBFF)
+      for i,label in ipairs({"Peak dBFS","RMS dBFS","LUFS M","LUFS S","LUFS I"}) do
+        local by=y+47+(i-1)*20
+        UIUtils.CenterTextInRect(ctx,draw_list,x+4,by,label_w,18,label,0x8C94A0FF,small_font,small_font_size)
+        local row=paired and paired.rows[i] or {}
+        local delta=LevelCompare.Delta(row[1],row[2])
+        cell(row[1] and string.format("%.1f",row[1]) or "--",1,by,0x5CFFB6FF)
+        cell(row[2] and string.format("%.1f",row[2]) or "--",2,by,0x77C9EFFF)
+        cell(delta and string.format("%+.1f",delta) or "--",3,by,0xD7DEE6FF)
+      end
+      if reaper.ImGui_IsMouseHoveringRect(ctx,x,y+127,right,y+145) then
+        Help.Show(ctx,"Gated Integrated LUFS, accumulated independently for MIX and REF.\nThe value can rise or fall. Updated at 1 Hz.\nDouble-click this row to reset both integrated measurements.\nReset also occurs when comparison is disabled or the reference changes.")
+        if reaper.ImGui_IsMouseDoubleClicked(ctx,0) then LevelCompare.ResetIntegrated(state) end
+      elseif reaper.ImGui_IsMouseHoveringRect(ctx,x,y+24,right,bottom) then
+        Help.Show(ctx,"Peak: max L/R sample peak over 100 ms (not True Peak).\nRMS: stereo mean-square over 400 ms.\nLUFS M: K-weighted stereo, 400 ms. LUFS S: 3 seconds.\nLUFS I: gated integrated loudness, updated at 1 Hz.\nDelta: MIX minus REF; dB for Peak/RMS, LU for loudness.\n-- means silence, warm-up or missing data.")
+      end
+      UIUtils.EndAnimatedPanelBodyClip(ctx,clipped)
+    end
+    reaper.ImGui_SetCursorScreenPos(ctx,x,y)
+    draw_api.dummy(ctx,width,height)
+    return
+  end
+
   -- Get active metering mode
   state.metering_mode = state.metering_mode or "dbfs"
   local mode = state.metering_mode
@@ -167,28 +224,19 @@ function LevelPanel.Draw(ctx, state, analyzer, manager, small_font, small_font_s
     netflix = "NFLX",
     aes18 = "AES",
   }
-  local title_w = UIUtils.TextWidth(ctx, "LEVEL & LOUDNESS")
-  local mode_available_w = math.max(0, width - UIUtils.HEADER_LABEL_X - title_w - 26)
-  if UIUtils.TextWidth(ctx, mode_label) > mode_available_w then
-    mode_label = compact_mode_labels[mode] or mode_label:gsub("%s.*$", "")
+  -- Two equal header slots, 6 px gap, 8 px right inset: CMP | units/HOLD.
+  local mode_available_w=44
+  if small_font then reaper.ImGui_PushFont(ctx,small_font,small_font_size) end
+  if UIUtils.TextWidth(ctx,mode_label)>mode_available_w then
+    mode_label=compact_mode_labels[mode] or mode_label:gsub("%s.*$","")
   end
-  local mode_label_w = UIUtils.TextWidth(ctx, mode_label)
-  local mode_label_y = UIUtils.HeaderTextY(ctx, y, mode_label, small_font, small_font_size)
-  local saved_x, saved_y = reaper.ImGui_GetCursorScreenPos(ctx)
-  if mode_label_w <= mode_available_w and mode_available_w > 16 then
-    reaper.ImGui_SetCursorScreenPos(ctx, math.floor(right - mode_label_w), mode_label_y)
-    reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Text(), 0x5CFFB6FF)
-    if small_font then
-      reaper.ImGui_PushFont(ctx, small_font, small_font_size)
-    end
-    reaper.ImGui_Text(ctx, mode_label)
-    if small_font then
-      reaper.ImGui_PopFont(ctx)
-    end
-    reaper.ImGui_PopStyleColor(ctx, 1)
-    DrawMeteringModePopup(ctx, state)
-  end
-  reaper.ImGui_SetCursorScreenPos(ctx, saved_x, saved_y)
+  local saved_x,saved_y=reaper.ImGui_GetCursorScreenPos(ctx)
+  reaper.ImGui_SetCursorScreenPos(ctx,right-52,y+2)
+  reaper.ImGui_InvisibleButton(ctx,"##level_units",44,18)
+  UIUtils.CenterTextInRect(ctx,draw_list,right-52,y+2,44,18,mode_label,0x5CFFB6FF,small_font,small_font_size)
+  DrawMeteringModePopup(ctx,state)
+  if small_font then reaper.ImGui_PopFont(ctx) end
+  reaper.ImGui_SetCursorScreenPos(ctx,saved_x,saved_y)
 
   local body_clip = UIUtils.BeginAnimatedPanelBodyClip(ctx, x, y, right, bottom, collapse_anim)
   if not body_clip then

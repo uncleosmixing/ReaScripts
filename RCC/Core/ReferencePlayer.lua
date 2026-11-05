@@ -44,19 +44,73 @@ last_transport_serial = 0;
 sync_start_frame = 0;
 sample_offset = 0;
 last_played_frame = 0;
+// Comparison scratch memory stays above the 33,000,000-sample file limit.
+cmp_mix = 33000000;
+cmp_ref = 33002048;
+cmp_window = 33004096;
+cmp_position = 0;
+cmp_sequence = 0;
+cmp_timeout = 0;
+cmp_last_heartbeat = gmem[40000];
+// Paired stereo level measurements, independent of Spectrum's FFT/HOLD.
+lv_timeout = 0; lv_heartbeat = gmem[44000]; lv_sequence = 0; lv_ready = 0;
+lv_session = 0; lv_history_count = 0;
+lv_filters = 33007000;
+lv_km = 33008000; lv_kr = 33008030;
+lv_em = 33008060; lv_er = 33008090;
+lv_block_size = max(1,floor(srate*0.1+0.5));
+// BS.1770 K weighting: prefilter followed by RLB high-pass.
+lv_k = tan($pi*1681.974450955533/srate);
+lv_vh = 10^(3.999843853973347/20);
+lv_vb = lv_vh^0.4996667741545416;
+lv_a0 = 1+lv_k/0.7071752369554196+sqr(lv_k);
+lv_b0 = (lv_vh+lv_vb*lv_k/0.7071752369554196+sqr(lv_k))/lv_a0;
+lv_b1 = 2*(sqr(lv_k)-lv_vh)/lv_a0;
+lv_b2 = (lv_vh-lv_vb*lv_k/0.7071752369554196+sqr(lv_k))/lv_a0;
+lv_a1 = 2*(sqr(lv_k)-1)/lv_a0;
+lv_a2 = (1-lv_k/0.7071752369554196+sqr(lv_k))/lv_a0;
+lv_k = tan($pi*38.13547087602444/srate);
+lv_a0 = 1+lv_k/0.5003270373238773+sqr(lv_k);
+lv_h1 = 2*(sqr(lv_k)-1)/lv_a0;
+lv_h2 = (1-lv_k/0.5003270373238773+sqr(lv_k))/lv_a0;
+function lv_weight(base,x) local(y,z) (
+  y = lv_b0*x+base[0];
+  base[0] = lv_b1*x-lv_a1*y+base[1];
+  base[1] = lv_b2*x-lv_a2*y;
+  z = y-2*base[2]+base[3]-lv_h1*base[4]-lv_h2*base[5];
+  base[3]=base[2]; base[2]=y; base[5]=base[4]; base[4]=z;
+  z;
+);
+function lv_lufs(energy) (energy>0.000000000000001 ? -0.691+10*log(energy)/log(10) : -150;);
 
 @block
+gmem[44000] == 0 ? lv_timeout = 0;
+gmem[44000] > 0 && gmem[44000] != lv_heartbeat ? (
+  lv_heartbeat = gmem[44000]; lv_timeout = srate*0.5;
+);
+lv_timeout <= 0 ? (lv_ready=0; gmem[44010]=0;);
+// Heartbeat expires if RCC is closed or the comparison view stops drawing.
+gmem[40000] == 0 ? cmp_timeout = 0;
+gmem[40000] > 0 && gmem[40000] != cmp_last_heartbeat ? (
+  cmp_last_heartbeat = gmem[40000];
+  cmp_timeout = srate * 0.5;
+);
+cmp_timeout <= 0 ? (
+  cmp_position = 0;
+  cmp_ready = 0;
+  gmem[40010] = 0;
+);
 // Check for file path change in gmem
 gmem_path_time = gmem[10100];
 gmem_path_time != last_gmem_path_time ? (
   last_gmem_path_time = gmem_path_time;
-  len = gmem[10000];
+  len = gmem[19999];
   len > 0 ? (
     // Assemble string #path from global memory
     str_setlen(#path, len);
     i = 0;
     loop(len,
-      char = gmem[10001 + i];
+      char = gmem[20000 + i];
       str_setchar(#path, i, char);
       i += 1;
     );
@@ -210,7 +264,7 @@ loaded_frames > 0 && slot_fade > 0 ? (
   ) : (
     frame_idx = free_play_pos;
     
-    free_playing && is_ref ? (
+    free_playing && (is_ref || cmp_timeout > 0 || lv_timeout > 0) ? (
       step = loaded_srate / srate;
       free_play_pos += step;
       
@@ -258,6 +312,107 @@ slider5 == 1 ? (
 );
 
 // Premium trigonometric equal-power crossfade
+// A/B measurements use the same samples, BEFORE monitoring crossfade/correction.
+lv_timeout > 0 ? (
+  lv_timeout -= 1;
+  lv_ready == 0 || lv_file != gmem[10100] || lv_reset != gmem[44001] ? (
+    lv_reset=gmem[44001]; gmem[44114]=lv_reset;
+    lv_session+=1; lv_history_count=0;
+    lv_file=gmem[10100]; lv_pos=0; lv_filled=0; lv_n=0;
+    lv_sum_km=0; lv_sum_kr=0; lv_sum_em=0; lv_sum_er=0;
+    lv_peak_m=0; lv_peak_r=0;
+    memset(lv_filters,0,64); memset(lv_km,0,120);
+    lv_ready=1;
+  );
+  lv_peak_m=max(lv_peak_m,max(abs(spl0),abs(spl1)));
+  lv_peak_r=max(lv_peak_r,max(abs(ref_l),abs(ref_r)));
+  lv_sum_em += (sqr(spl0)+sqr(spl1))*0.5;
+  lv_sum_er += (sqr(ref_l)+sqr(ref_r))*0.5;
+  lv_ml=lv_weight(lv_filters,spl0); lv_mr=lv_weight(lv_filters+16,spl1);
+  lv_rl=lv_weight(lv_filters+32,ref_l); lv_rr=lv_weight(lv_filters+48,ref_r);
+  lv_sum_km += sqr(lv_ml)+sqr(lv_mr);
+  lv_sum_kr += sqr(lv_rl)+sqr(lv_rr);
+  lv_n += 1;
+  lv_n >= lv_block_size ? (
+    lv_km[lv_pos]=lv_sum_km/lv_n; lv_kr[lv_pos]=lv_sum_kr/lv_n;
+    lv_em[lv_pos]=lv_sum_em/lv_n; lv_er[lv_pos]=lv_sum_er/lv_n;
+    lv_pos=(lv_pos+1)%30; lv_filled=min(30,lv_filled+1);
+    lv_m4=0; lv_r4=0; lv_e4m=0; lv_e4r=0; lv_m30=0; lv_r30=0;
+    i=0; loop(lv_filled,
+      lv_idx=(lv_pos-1-i+30)%30;
+      lv_m30+=lv_km[lv_idx]; lv_r30+=lv_kr[lv_idx];
+      i<4 ? (
+        lv_m4+=lv_km[lv_idx]; lv_r4+=lv_kr[lv_idx];
+        lv_e4m+=lv_em[lv_idx]; lv_e4r+=lv_er[lv_idx];
+      );
+      i+=1;
+    );
+    gmem[44100]=lv_peak_m; gmem[44101]=lv_peak_r;
+    gmem[44102]=lv_filled>=4 ? sqrt(lv_e4m/4) : 0;
+    gmem[44103]=lv_filled>=4 ? sqrt(lv_e4r/4) : 0;
+    gmem[44104]=lv_filled>=4 ? lv_lufs(lv_m4/4) : -150;
+    gmem[44105]=lv_filled>=4 ? lv_lufs(lv_r4/4) : -150;
+    gmem[44106]=lv_filled>=30 ? lv_lufs(lv_m30/30) : -150;
+    gmem[44107]=lv_filled>=30 ? lv_lufs(lv_r30/30) : -150;
+    lv_filled>=4 ? (
+      // Lossless 400 ms blocks at 100 ms hop; Lua integrates outside audio DSP.
+      lv_hi=45000+(lv_history_count%8192)*2;
+      gmem[lv_hi]=lv_m4/4; gmem[lv_hi+1]=lv_r4/4;
+      lv_history_count+=1;
+    );
+    gmem[44112]=lv_session; gmem[44113]=lv_history_count;
+    gmem[44108]=lv_filled; gmem[44011]=lv_file;
+    lv_sequence+=1; gmem[44010]=lv_sequence;
+    lv_n=0; lv_sum_km=0; lv_sum_kr=0; lv_sum_em=0; lv_sum_er=0;
+    lv_peak_m=0; lv_peak_r=0;
+  );
+);
+// Analyze independent signals BEFORE the A/B crossfade, at identical times.
+cmp_timeout > 0 ? (
+  cmp_timeout -= 1;
+  cmp_ready == 0 || cmp_file != gmem[10100] ? (
+    cmp_file = gmem[10100];
+    cmp_position = 0;
+    i = 0;
+    loop(2048,
+      cmp_window[i] = 0.5 - 0.5 * cos(2 * $pi * i / 2047);
+      i += 1;
+    );
+    i = 0; loop(128, gmem[40100+i] = 0; gmem[40228+i] = 0; i += 1;);
+    cmp_mix_energy = 0; cmp_ref_energy = 0;
+    cmp_ready = 1;
+  );
+  cmp_m = (spl0 + spl1) * 0.5;
+  cmp_r = (ref_l + ref_r) * 0.5;
+  cmp_mix_energy += cmp_m * cmp_m;
+  cmp_ref_energy += cmp_r * cmp_r;
+  cmp_mix[cmp_position] = cmp_m * cmp_window[cmp_position];
+  cmp_ref[cmp_position] = cmp_r * cmp_window[cmp_position];
+  cmp_position += 1;
+  cmp_position >= 2048 ? (
+    fft_real(cmp_mix,2048); fft_permute(cmp_mix,1024);
+    fft_real(cmp_ref,2048); fft_permute(cmp_ref,1024);
+    i = 0;
+    loop(128,
+      cmp_freq = exp(log(20) + i / 127 * log(1000));
+      cmp_bin = max(1,min(1022,floor(cmp_freq * 2048 / srate)));
+      cmp_idx = cmp_bin * 2;
+      cmp_mag_m = sqrt(sqr(cmp_mix[cmp_idx]) + sqr(cmp_mix[cmp_idx+1])) / 512;
+      cmp_mag_r = sqrt(sqr(cmp_ref[cmp_idx]) + sqr(cmp_ref[cmp_idx+1])) / 512;
+      gmem[40100+i] = gmem[40100+i]*0.82 + cmp_mag_m*0.18;
+      gmem[40228+i] = gmem[40228+i]*0.82 + cmp_mag_r*0.18;
+      i += 1;
+    );
+    gmem[40360] = sqrt(cmp_mix_energy / 2048);
+    gmem[40361] = sqrt(cmp_ref_energy / 2048);
+    gmem[40011] = cmp_file;
+    cmp_sequence += 1;
+    gmem[40010] = cmp_sequence;
+    cmp_position = 0;
+    cmp_mix_energy = 0; cmp_ref_energy = 0;
+  );
+);
+
 angle = fade_ref * $pi * 0.5;
 cos_fade = cos(angle);
 sin_fade = sin(angle);
@@ -318,6 +473,7 @@ function ReferencePlayer.Install()
   end
 
   local master = reaper.GetMasterTrack(0)
+  if not master then return false,"Monitoring FX master is not ready" end
   local fx_index = -1
 
   for _, fx_name in ipairs(REF_PLAYER_FX_NAMES) do

@@ -1,5 +1,7 @@
+local Help=require("RCCHelp")
 local WaveformPanel = {}
 local UIUtils = require("UIUtils")
+local WaveformRender = require("WaveformRender")
 local ImGui = nil
 
 function WaveformPanel.SetImGui(imgui)
@@ -110,7 +112,7 @@ local function DrawHeaderControls(ctx, draw_list, draw_api, x, y, right, width, 
       local active = index == active_index
       draw_api.text(draw_list, mode_x + 2, mode_y, active and 0x5CFFB6CC or 0x8C94A056, label)
       set_csp(ctx, mode_x, y + 1)
-      if inv_btn(ctx, "##waveform_speed_" .. mode.label, item_w, 17) then
+      if Help.Button(ctx, "##waveform_speed_" .. mode.label, item_w, 17) then
         state.waveform_divisor = mode.divisor
       end
       mode_x = mode_x + item_w + 4
@@ -123,7 +125,7 @@ local function DrawHeaderControls(ctx, draw_list, draw_api, x, y, right, width, 
       local mode_x = math.floor(available_right - item_w)
       draw_api.text(draw_list, mode_x + 2, mode_y, 0x5CFFB6CC, label)
       set_csp(ctx, mode_x, y + 1)
-      if inv_btn(ctx, "##waveform_speed_cycle", item_w, 17) then
+      if Help.Button(ctx, "##waveform_speed_cycle", item_w, 17) then
         local next_index = active_index % #SPEED_MODES + 1
         state.waveform_divisor = SPEED_MODES[next_index].divisor
       end
@@ -156,40 +158,10 @@ local function DrawLane(ctx, draw_list, draw_api, waveform, start_index, count, 
   end
 
   if visible_count > 1 then
-    local last_px = nil
-    local last_min_y = nil
-    local last_max_y = nil
-    local amp_scale = plot_h * 0.48 * vertical_zoom
-
     local end_index = math.min(count, start_index + visible_count - 1)
-    for i = start_index, end_index do
-      local pt = waveform[i]
-      local min_val = pt and pt.min or 0
-      local max_val = pt and pt.max or 0
-      local norm_x = (i - start_index) / math.max(1, visible_count - 1)
-      local px = math.floor(x + plot_w * norm_x)
-      local min_off = math.max(-amp_scale, math.min(amp_scale, min_val * amp_scale))
-      local max_off = math.max(-amp_scale, math.min(amp_scale, max_val * amp_scale))
-      local min_y = math.max(y + 1, math.min(bottom - 1, center_y - min_off))
-      local max_y = math.max(y + 1, math.min(bottom - 1, center_y - max_off))
-      local top_y = math.min(min_y, max_y)
-      local bot_y = math.max(min_y, max_y)
-
-      if math.abs(bot_y - top_y) > 0.4 then
-        local body_alpha = math.min(104, math.max(16, math.floor(18 + math.abs(bot_y - top_y) * 1.2)))
-        draw_api.line(draw_list, px, top_y, px, bot_y, WithAlpha(color, body_alpha * alpha_scale), 1.0)
-      end
-      if last_px then
-        draw_api.line(draw_list, last_px, last_max_y + 1, px, max_y + 1, WithAlpha(0x06100B00, 168 * alpha_scale), 2.0)
-        draw_api.line(draw_list, last_px, last_min_y + 1, px, min_y + 1, WithAlpha(0x06100B00, 168 * alpha_scale), 2.0)
-        draw_api.line(draw_list, last_px, last_max_y, px, max_y, WithAlpha(color, 221 * alpha_scale), 1.05)
-        draw_api.line(draw_list, last_px, last_min_y, px, min_y, WithAlpha(color, 221 * alpha_scale), 1.05)
-      end
-
-      last_px = px
-      last_min_y = min_y
-      last_max_y = max_y
-    end
+    WaveformRender.Draw(draw_list, waveform, start_index, end_index, x + (cfg.scroll_offset or 0), center_y,
+      plot_w, plot_h * 0.48 * vertical_zoom, y + 1, bottom - 1,
+      WithAlpha(color, 180 * alpha_scale))
   end
 
   if draw_api.text and small_font then
@@ -257,7 +229,7 @@ function WaveformPanel.Draw(ctx, state, analyzer, small_font, small_font_size)
   local btn_h = plot_bottom - plot_y
   if collapse_anim > 0.96 and btn_w > 0.001 and btn_h > 0.001 then
     set_csp(ctx, plot_x, plot_y)
-    if inv_btn(ctx, "##waveform_expand_toggle", btn_w, btn_h) then
+    if Help.Button(ctx, "##waveform_expand_toggle", btn_w, btn_h) then
       state.waveform_expanded = not state.waveform_expanded
     end
     if is_hov(ctx) then
@@ -296,8 +268,26 @@ function WaveformPanel.Draw(ctx, state, analyzer, small_font, small_font_size)
   local count = #waveform
   local visible_count = math.min(count, cfg.points)
   local start_index = math.max(1, count - visible_count + 1)
+  -- Present one buffer interval behind acquisition. Between snapshots translate
+  -- the same samples continuously rather than snapping the entire envelope.
+  local now = reaper.time_precise()
+  local sequence = analyzer.last_waveform_sequence
+  if sequence and state.waveform_scroll_sequence ~= sequence then
+    local previous = state.waveform_scroll_sequence
+    local previous_time = state.waveform_scroll_time
+    local delta = previous and sequence - previous or 0
+    local duration = previous_time and now - previous_time or 0
+    state.waveform_scroll_duration = math.max(0.008, math.min(0.1, duration))
+    state.waveform_scroll_delta = delta > 0 and delta < count and delta or 0
+    state.waveform_scroll_time, state.waveform_scroll_sequence = now, sequence
+  end
+  if sequence and state.waveform_scroll_time then
+    local progress = math.min(1, (now - state.waveform_scroll_time) / state.waveform_scroll_duration)
+    cfg.scroll_offset = (state.waveform_scroll_delta or 0) * (1 - progress)
+      * (plot_right - plot_x) / math.max(1, visible_count - 1)
+  end
 
-  local sum_alpha = 1.0 - math.max(0.0, math.min(1.0, anim * 0.95))
+  local sum_alpha = 1.0 - math.max(0.0, math.min(1.0, anim))
   local stereo_alpha = math.max(0.0, math.min(1.0, (anim - 0.18) / 0.82))
 
   -- Apply protection clip rect to prevent line bleeding outside bounds

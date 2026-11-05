@@ -59,14 +59,15 @@ function RCCModule.PopTheme(ImGui, ctx)
 end
 
 local RCC_MODULE_NAMES = {
-  "RCCConfig", "RCCTheme", "RCCUI", "RCCUIUtils", "RCCUIKit", "RCCModule",
+  "RCCConfig", "RCCTheme", "RCCUI", "RCCUIUtils", "RCCUIKit", "RCCModule", "RCCWindowStyle", "RCCResponsePlot", "RCCHeadphonePhoto",
   "MonitorPanel", "MonitorManager", "MonitorMatrix", "MonitorFxChain",
   "GmemBridge", "GmemRead", "AnalyzerTap", "PostCalMeter",
   "ReferencePlayer", "ReferenceWaveform", "ReferencePanel",
   "LevelPanel", "LevelBar", "WaveformPanel", "SpectrumPanel", "SpatialPanel",
   "MonitorControlPanel", "HeadphoneCalPanel", "HeadphoneCalibrationManager",
-  "MeteringSpec", "MeteringConfig",
-  "RoofControlInstaller", "RoofControlManager", "UIUtils", "UIKit",
+  "MeteringSpec", "MeteringConfig", "TunerPanel", "TunerDetector", "LevelCompare", "RCCHelp",
+  "RoofControlInstaller", "RoofControlManager", "AutoEqCatalog", "UIUtils", "UIKit",
+  "SampleBrowserPanel", "FXBrowserPanel", "FXCatalog", "FXCapture", "RCCStartup",
 }
 
 function RCCModule.ReloadAll()

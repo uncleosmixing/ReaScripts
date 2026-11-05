@@ -1,5 +1,7 @@
+local Help=require("RCCHelp")
 local ReferencePanel = {}
 local UIUtils = require("UIUtils")
+local WaveformRender = require("WaveformRender")
 local UIKit = require("UIKit")
 local ReferenceWaveform = require("ReferenceWaveform")
 
@@ -200,6 +202,47 @@ end
 
 -- Hidden tracks logic completely removed. Audio engine now runs entirely in JSFX memory.
 
+local function SyncProjectLoop(state)
+  if not (reaper.GetSet_LoopTimeRange2 and reaper.GetSetRepeat) then return end
+  local slot = state.ref_slots and state.ref_slots[state.ref_active_slot or 1]
+  local duration = slot and slot.preview and slot.preview.duration or 0
+  local enabled = state.ref_loop_enabled and state.ref_playback_mode ~= "free"
+  if not enabled then
+    if state.ref_project_loop_owned then
+      reaper.GetSetRepeat(0)
+      reaper.GetSet_LoopTimeRange2(0, true, true, 0, 0, false)
+      local selection_start, selection_end = reaper.GetSet_LoopTimeRange2(0, false, false, 0, 0, false)
+      if selection_start == state.ref_project_loop_start and selection_end == state.ref_project_loop_end then
+        reaper.GetSet_LoopTimeRange2(0, true, false, 0, 0, false)
+      end
+    end
+    state.ref_project_loop_owned = nil
+    state.ref_project_loop_start, state.ref_project_loop_end = nil, nil
+    return
+  end
+  if duration <= 0 then return end
+  local offset = reaper.GetProjectTimeOffset and reaper.GetProjectTimeOffset(0, false) or 0
+  local start_norm, end_norm = state.ref_loop_start or 0, state.ref_loop_end or 1
+  local start_time, end_time = offset + start_norm * duration, offset + end_norm * duration
+  if end_time <= start_time then return end
+  local project_start, project_end = reaper.GetSet_LoopTimeRange2(0, false, true, 0, 0, false)
+  local ref_changed = start_time ~= state.ref_project_loop_start or end_time ~= state.ref_project_loop_end
+  if ref_changed then
+    reaper.GetSet_LoopTimeRange2(0, true, true, start_time, end_time, false)
+    reaper.GetSetRepeat(1)
+  else
+    -- Edits made on REAPER's loop ruler also update the reference selection.
+    if project_end > project_start then
+      state.ref_loop_start = (project_start - offset) / duration
+      state.ref_loop_end = (project_end - offset) / duration
+      start_time, end_time = project_start, project_end
+    end
+    if reaper.GetSetRepeat(-1) == 0 then state.ref_loop_enabled = false end
+  end
+  state.ref_project_loop_owned = true
+  state.ref_project_loop_start, state.ref_project_loop_end = start_time, end_time
+end
+
 local function SetReferencePlaybackMode(state, player_fx_idx, master, mode)
   state.ref_playback_mode = mode
 
@@ -231,19 +274,144 @@ local function EnsureReferenceSlots(state)
   state.ref_active_slot = math.max(1, math.min(10, state.ref_active_slot or 1))
 end
 
-local function SendReferencePath(path)
+local AUDIO_EXTENSIONS = {
+  [".wav"] = true, [".aif"] = true, [".aiff"] = true,
+  [".mp3"] = true, [".flac"] = true, [".ogg"] = true,
+  [".wma"] = true, [".m4a"] = true,
+}
+
+local function IsAudioFile(path)
+  if not path or path == "" then return false end
+  local ext = path:match("^.+(%.[^%.]+)$")
+  return ext and AUDIO_EXTENSIONS[ext:lower()] or false
+end
+
+local function CheckClipboardForAudioFile()
+  if not reaper.CF_GetClipboard then return nil end
+  local ok, text = pcall(reaper.CF_GetClipboard, "")
+  if not ok or not text or text == "" then return nil end
+
+  -- Check if clipboard contains a file path
+  local path = text:match("^%s*(.-)%s*$") -- trim whitespace
+  path = path:gsub("\r", ""):gsub("\n", "")
+
+  -- Handle quoted paths
+  path = path:match('^"(.+)"$') or path
+
+  -- Check if it's a valid audio file on disk
+  if not IsAudioFile(path) then return nil end
+
+  -- Verify file exists
+  local f = io.open(path, "rb")
+  if not f then return nil end
+  f:close()
+
+  return path
+end
+
+local SendReferencePath
+
+local function LoadFileIntoSlot(state, file_path, slot_index)
+  if not IsAudioFile(file_path) then return false end
+  slot_index = slot_index or state.ref_active_slot or 1
+
+  local slot = state.ref_slots[slot_index]
+  if not slot then return false end
+
+  -- Extract filename from path
+  local filename = file_path:match("([^/\\]+)$") or file_path
+
+  slot.name = filename
+  slot.path = file_path
+  slot.preview = ReferenceWaveform.Get(file_path, 5000)
+  if slot.preview and slot.preview.estimated_lufs then
+    state.ref_loudness = slot.preview.estimated_lufs
+  end
+
+  state.ref_active_slot = slot_index
+  state.ref_loaded_path = file_path
+  SendReferencePath(file_path)
+
+  return true
+end
+
+SendReferencePath = function(path)
   reaper.gmem_attach("RCC_ANALYZER_TAP")
   if not path or path == "" then
-    reaper.gmem_write(10000, 0)
+    reaper.gmem_write(19999, 0)
     reaper.gmem_write(10100, reaper.time_precise())
     return
   end
 
-  reaper.gmem_write(10000, #path)
+  reaper.gmem_write(19999, #path)
   for i = 1, #path do
-    reaper.gmem_write(10000 + i, string.byte(path, i))
+    reaper.gmem_write(19999 + i, string.byte(path, i))
   end
   reaper.gmem_write(10100, reaper.time_precise())
+end
+
+local function AcceptSlotDrop(ctx, state, slot_index)
+  if not (reaper.ImGui_BeginDragDropTarget and reaper.ImGui_AcceptDragDropPayloadFiles
+      and reaper.ImGui_GetDragDropPayloadFile and reaper.ImGui_EndDragDropTarget) then return end
+  if not reaper.ImGui_BeginDragDropTarget(ctx) then return end
+  local accepted, count = reaper.ImGui_AcceptDragDropPayloadFiles(ctx)
+  if accepted then
+    -- A batch fills consecutive slots starting at the actual drop target.
+    local target = slot_index
+    for index = 0, count - 1 do
+      local ok, path = reaper.ImGui_GetDragDropPayloadFile(ctx, index)
+      if ok and IsAudioFile(path) and target <= 10 then
+        LoadFileIntoSlot(state, path, target)
+        target = target + 1
+      end
+    end
+    -- Keep the drop target selected even when several files were supplied.
+    if target > slot_index + 1 then
+      state.ref_active_slot = slot_index
+      local slot = state.ref_slots[slot_index]
+      state.ref_loaded_path = slot.path
+      if slot.preview and slot.preview.estimated_lufs then state.ref_loudness = slot.preview.estimated_lufs end
+      SendReferencePath(slot.path)
+    end
+  end
+  reaper.ImGui_EndDragDropTarget(ctx)
+end
+
+local function OpenReferenceFolder(state, file_path)
+  local directory = file_path and file_path:match("^(.*[\\/])[^\\/]+$")
+  if not directory then
+    state.analyzer_error = "Cannot determine reference file folder"
+    return
+  end
+  if reaper.CF_ShellExecute then
+    reaper.CF_ShellExecute(directory)
+  elseif reaper.GetOS():find("Win") and reaper.ExecProcess then
+    reaper.ExecProcess('explorer.exe "' .. directory:gsub("/", "\\") .. '"', 0)
+  else
+    state.analyzer_error = "Opening reference folders requires the SWS extension"
+  end
+end
+
+local function DrawReferenceFolders(ctx, state)
+  if not reaper.ImGui_BeginPopup(ctx, "##ref_slot_folders") then return end
+  local occupied = 0
+  for index = 1, 10 do
+    local slot = state.ref_slots[index]
+    if slot and slot.path and slot.path ~= "" then
+      occupied = occupied + 1
+      local name = slot.path:match("([^\\/]+)$") or slot.path
+      -- Escape ImGui label ID markers in filenames; IDs remain slot-specific.
+      local label = tostring(index) .. "  " .. name:gsub("##", "# #") .. "##ref_folder_slot_" .. index
+      if reaper.ImGui_Selectable(ctx, label, false) then
+        OpenReferenceFolder(state, slot.path)
+      end
+      if reaper.ImGui_IsItemHovered(ctx) and reaper.ImGui_SetTooltip then
+        Help.Show(ctx, slot.path)
+      end
+    end
+  end
+  if occupied == 0 then reaper.ImGui_Text(ctx, "No reference files in slots") end
+  reaper.ImGui_EndPopup(ctx)
 end
 
 local function CleanupPcmSource(state)
@@ -350,7 +518,11 @@ local function DrawPlaybackModeSelector(ctx, state, draw_list, draw_api, player_
     reaper.ImGui_SetCursorScreenPos(ctx, loop_x - 3, y + 1)
     if reaper.ImGui_InvisibleButton(ctx, "##ref_mode_loop", loop_w + 6, 17) then
       state.ref_loop_enabled = not state.ref_loop_enabled
-      reaper.gmem_write(10307, state.ref_loop_enabled and 1 or 0)
+      if state.ref_loop_enabled then
+        SetReferencePlaybackMode(state, player_fx_idx, master, "sync")
+      end
+      SyncProjectLoop(state)
+      reaper.gmem_write(10307, 0) -- SYNC loops are driven by the project transport.
     end
 
     reaper.ImGui_SetCursorScreenPos(ctx, sync_x - 3, y + 1)
@@ -386,6 +558,14 @@ local function DrawReferenceSlots(ctx, state, x, y, width, small_font, small_fon
   local draw_api = UIUtils.GetDrawApi()
   local draw_list = draw_api and draw_api.get_draw_list(ctx)
 
+  -- Check clipboard for audio file paths periodically
+  local now = reaper.time_precise and reaper.time_precise() or os.clock()
+  if not state.ref_clipboard_check_time or (now - state.ref_clipboard_check_time > 1.0) then
+    state.ref_clipboard_check_time = now
+    state.ref_clipboard_file = CheckClipboardForAudioFile()
+  end
+  local drop_file = state.ref_clipboard_file
+
   for slot_index = 1, 10 do
     reaper.ImGui_SetCursorScreenPos(ctx, x + (slot_index - 1) * (button_w + gap), y)
     local btn_x, btn_y = reaper.ImGui_GetCursorScreenPos(ctx)
@@ -393,6 +573,22 @@ local function DrawReferenceSlots(ctx, state, x, y, width, small_font, small_fon
     
     if UIUtils.PremiumMonitorButton(ctx, tostring(slot_index) .. "##ref_slot_" .. slot_index, button_w, button_h, active) then
       SwitchReferenceSlot(state, slot_index, player_fx_idx, master)
+    end
+    AcceptSlotDrop(ctx, state, slot_index)
+
+    -- Drop zone overlay when audio file is in clipboard
+    if drop_file and draw_api and draw_list then
+      local pulse = 0.5 + 0.5 * math.sin(now * 4.0)
+      local border_alpha = math.floor(0x44 + 0x77 * pulse)
+      local border_color = (0x5C << 24) | (0xFF << 16) | (0xB6 << 8) | border_alpha
+      draw_api.rect(draw_list, btn_x - 1, btn_y - 1, btn_x + button_w + 1, btn_y + button_h + 1, border_color, 3.0, nil, 1.5)
+
+      if active then
+        -- Pulsing glow on active slot
+        local glow_alpha = math.floor(0x15 + 0x25 * pulse)
+        local glow_color = (0x5C << 24) | (0xFF << 16) | (0xB6 << 8) | glow_alpha
+        draw_api.rect_filled(draw_list, btn_x, btn_y, btn_x + button_w, btn_y + button_h, glow_color, 3.0)
+      end
     end
     
     if reaper.ImGui_IsItemClicked(ctx, 1) then
@@ -522,7 +718,7 @@ local function DrawReferenceWaveform(ctx, state, draw_list, draw_api, preview, p
   local plot_right = right - 5
   local plot_w = math.max(1, plot_right - plot_left)
   local is_ref_active = state.ref_mode == true
-  local wave_alpha_scale = is_ref_active and 1.0 or 0.48
+  local wave_alpha_scale = is_ref_active and 1.0 or 0.82
 
   -- Initialize view windows for zoom
   state.ref_view_start = state.ref_view_start or 0.0
@@ -586,58 +782,16 @@ local function DrawReferenceWaveform(ctx, state, draw_list, draw_api, preview, p
       end
     end
   elseif preview and preview.points then
-    -- Mode B: Premium Multi-Color Peak Waveform (static 5000 points with rock-solid high-speed lerp)
+    -- Preserve every peak in each screen column and draw a solid envelope.
     local count = #preview.points
-    local amp = height * 0.34
-    local last_px = nil
-    local last_top = nil
-    local last_bot = nil
-    
-    local steps = math.floor(plot_w)
-    for i = 1, steps do
-      local t_norm = (i - 1) / math.max(1, steps - 1)
-      local t_track = view_start + t_norm * view_span
-      
-      local real_idx = t_track * (count - 1) + 1
-      local idx_low = math.max(1, math.min(count, math.floor(real_idx)))
-      local idx_high = math.max(1, math.min(count, idx_low + 1))
-      local frac = real_idx - idx_low
-
-      local p_low = preview.points[idx_low]
-      local p_high = preview.points[idx_high] or p_low
-
-      local pt_min = p_low.min + (p_high.min - p_low.min) * frac
-      local pt_max = p_low.max + (p_high.max - p_low.max) * frac
-
-      local px = plot_left + t_norm * plot_w
-      local min_y = center_y - math.max(-1, math.min(1, pt_min or 0)) * amp
-      local max_y = center_y - math.max(-1, math.min(1, pt_max or 0)) * amp
-      local top_y = math.min(min_y, max_y)
-      local bot_y = math.max(min_y, max_y)
-
-      if math.abs(bot_y - top_y) > 0.4 then
-        local body_alpha = math.floor((22 + math.min(68, math.abs(bot_y - top_y) * 2.0)) * wave_alpha_scale)
-        local col_top = (0x1A634800 | body_alpha)
-        local col_center = (0x5CFFB600 | body_alpha)
-        -- Draw top half gradient
-        reaper.ImGui_DrawList_AddRectFilledMultiColor(draw_list, px, top_y, px + 1.2, center_y, col_top, col_top, col_center, col_center)
-        -- Draw bottom half gradient
-        reaper.ImGui_DrawList_AddRectFilledMultiColor(draw_list, px, center_y, px + 1.2, bot_y, col_center, col_center, col_top, col_top)
-      end
-
-      if last_px then
-        local edge_alpha = math.floor(140 * wave_alpha_scale)
-        draw_api.line(draw_list, last_px, last_top, px, top_y, 0x5CFFB600 | edge_alpha, 1.0)
-        draw_api.line(draw_list, last_px, last_bot, px, bot_y, 0x5CFFB600 | edge_alpha, 1.0)
-      end
-
-      last_px = px
-      last_top = top_y
-      last_bot = bot_y
-    end
+    local first = math.max(1, math.floor(view_start * math.max(0, count - 1)) + 1)
+    local last = math.min(count, math.ceil(view_end * math.max(0, count - 1)) + 1)
+    WaveformRender.Draw(draw_list, preview.points, first, last, plot_left, center_y,
+      plot_w, height * 0.30, y + 4, bottom - 4,
+      0x5CFFB600 | math.floor(185 * wave_alpha_scale))
   elseif draw_api.text and small_font then
     reaper.ImGui_PushFont(ctx, small_font, small_font_size)
-    draw_api.text(draw_list, x + 8, y + 8, 0x767D8AFF, "WAV preview unavailable")
+    draw_api.text(draw_list, x + 8, y + 8, 0x767D8AFF, state.ref_preview_error or "Preparing reference waveform...")
     reaper.ImGui_PopFont(ctx)
   end
 
@@ -851,7 +1005,8 @@ local function DrawReferenceWaveform(ctx, state, draw_list, draw_api, preview, p
         state.ref_loop_drag_start = state.ref_loop_drag_start or seek_norm
         state.ref_loop_start = math.min(state.ref_loop_drag_start, seek_norm)
         state.ref_loop_end = math.max(state.ref_loop_drag_start, seek_norm)
-        reaper.gmem_write(10307, 1)
+        SyncProjectLoop(state)
+        reaper.gmem_write(10307, state.ref_playback_mode == "free" and 1 or 0)
         reaper.gmem_write(10308, state.ref_loop_start)
         reaper.gmem_write(10309, state.ref_loop_end)
       end
@@ -957,18 +1112,6 @@ function ReferencePanel.Draw(ctx, state, analyzer, manager, small_font, small_fo
       local filename = reaper.EnumerateFiles(path, file_idx)
       if not filename then break end
       
-      -- Auto-rename Cyrillic names to ASCII-safe Latin equivalents on the fly
-      if filename:match("[^\32-\126]") then
-        local ascii_name = Transliterate(filename)
-        ascii_name = ascii_name:gsub("[^\32-\126]", "_") -- Fallback strip remaining non-ASCII characters
-        
-        local src_full = path .. "/" .. filename
-        local dst_full = path .. "/" .. ascii_name
-        
-        if RenameFileWindows(src_full, dst_full) then
-          filename = ascii_name
-        end
-      end
       
       -- Filter to only list standard audio formats (.wav and .aiff/.aif)
       local ext = filename:match("^.+(%.[^%.]+)$")
@@ -994,6 +1137,14 @@ function ReferencePanel.Draw(ctx, state, analyzer, manager, small_font, small_fo
   state.ref_gain_db_manual = state.ref_gain_db_manual or 0.0
 
   -- Dynamic states from JSFX parameters
+  -- Monitoring FX restores its last A/B mode across REAPER sessions. Reset
+  -- it once after the player becomes available, then respect manual switching.
+  if not state.ref_startup_initialized then
+    reaper.TrackFX_SetParam(master, player_fx_idx, REF_PARAM_MODE, 0)
+    reaper.gmem_write(10302, 0)
+    state.ref_mode = false
+    state.ref_startup_initialized = true
+  end
   local curr_mode = reaper.TrackFX_GetParam(master, player_fx_idx, REF_PARAM_MODE)
   state.ref_mode = (curr_mode == 1.0)
 
@@ -1043,7 +1194,8 @@ function ReferencePanel.Draw(ctx, state, analyzer, manager, small_font, small_fo
   -- Sync active slot path to JSFX player is bypassed because we use native hidden tracks
 
   reaper.gmem_write(10303, state.ref_playback_mode == "free" and 0 or 1)
-  reaper.gmem_write(10307, state.ref_loop_enabled and 1 or 0)
+  SyncProjectLoop(state)
+  reaper.gmem_write(10307, state.ref_loop_enabled and state.ref_playback_mode == "free" and 1 or 0)
   reaper.gmem_write(10308, state.ref_loop_start or 0)
   reaper.gmem_write(10309, state.ref_loop_end or 1)
   
@@ -1065,6 +1217,23 @@ function ReferencePanel.Draw(ctx, state, analyzer, manager, small_font, small_fo
   active_slot = state.ref_slots[state.ref_active_slot]
   current_file_name = SafeString(active_slot.name, "No reference track")
   current_file_path = active_slot.path
+
+  -- Handle Ctrl+V paste of audio file into active slot
+  if state.ref_clipboard_file then
+    local ctrl = false
+    if reaper.ImGui_GetKeyMods and reaper.ImGui_Mod_Ctrl then
+      local mods = reaper.ImGui_GetKeyMods(ctx)
+      local ctrl_flag = reaper.ImGui_Mod_Ctrl()
+      ctrl = (mods & ctrl_flag) ~= 0
+    end
+    if ctrl and reaper.ImGui_IsKeyPressed and reaper.ImGui_IsKeyPressed(ctx, reaper.ImGui_Key_V()) then
+      LoadFileIntoSlot(state, state.ref_clipboard_file)
+      state.ref_clipboard_file = nil
+      active_slot = state.ref_slots[state.ref_active_slot]
+      current_file_name = SafeString(active_slot.name, "No reference track")
+      current_file_path = active_slot.path
+    end
+  end
 
   -- Draw advanced controls only in ADV mode
   if adv_visible then
@@ -1164,18 +1333,24 @@ function ReferencePanel.Draw(ctx, state, analyzer, manager, small_font, small_fo
   local combo_hovered = reaper.ImGui_IsItemHovered(ctx)
   state.ref_combo_hover_anim = Approach(state.ref_combo_hover_anim, combo_hovered and 1.0 or 0.0, 10.0)
   local hover_a = state.ref_combo_hover_anim or 0.0
+  local has_drop_file = state.ref_clipboard_file ~= nil
   local fill = hover_a > 0.01 and 0x171A1FFF or 0x15171CFF
-  local border = hover_a > 0.01 and 0x5CFFB64A or 0xFFFFFF14
-  local glow = math.floor(0x10 + hover_a * 0x30)
+  local border = has_drop_file and 0x5CFFB688 or (hover_a > 0.01 and 0x5CFFB64A or 0xFFFFFF14)
+  local glow = has_drop_file and 0x40 or math.floor(0x10 + hover_a * 0x30)
   local glow_color = 0x5CFFB600 + glow
   local text_y = combo_y + (row_h - display_h) * 0.5 - 0.5
 
   draw_api.rect_filled(draw_list, combo_x, combo_y, combo_x + combo_w, combo_y + row_h, fill, 4.0)
   draw_api.rect(draw_list, combo_x, combo_y, combo_x + combo_w, combo_y + row_h, border, 4.0, nil, 1.0)
-  if hover_a > 0.02 then
+  if hover_a > 0.02 or has_drop_file then
     draw_api.rect(draw_list, combo_x + 1, combo_y + 1, combo_x + combo_w - 1, combo_y + row_h - 1, glow_color, 3.0, nil, 1.0)
   end
   draw_api.text(draw_list, display_x, text_y, current_file_name == "No reference track" and 0x767D8AFF or 0xD6DAE1FF, display_name)
+  if has_drop_file then
+    local hint = "Ctrl+V"
+    local hint_w = UIUtils.TextWidth(ctx, hint)
+    draw_api.text(draw_list, combo_x + combo_w - hint_w - 6, text_y, 0x5CFFB688, hint)
+  end
 
   reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_PopupBg(), 0x111216FA)
   reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Border(), 0x2A2C31FF)
@@ -1272,24 +1447,14 @@ function ReferencePanel.Draw(ctx, state, analyzer, manager, small_font, small_fo
    draw_api.text(draw_list, folder_text_x, folder_text_y, folder_hovered and 0x5CFFB6FF or 0xD6DAE1FF, "O")
  
    if folder_clicked then
-     local path = reaper.GetResourcePath() .. "/Data/ref_tracks"
-     reaper.RecursiveCreateDirectory(path, 0)
-     if reaper.CF_ShellExecute then
-       reaper.CF_ShellExecute(path)
-     else
-       local os_name = reaper.GetOS()
-       if os_name:find("Win") then
-         os.execute('explorer "' .. path:gsub("/", "\\") .. '"')
-       elseif os_name:find("OSX") then
-         os.execute('open "' .. path .. '"')
-       end
-     end
+     reaper.ImGui_OpenPopup(ctx, "##ref_slot_folders")
    end
+   DrawReferenceFolders(ctx, state)
  
    -- Load and draw waveform preview
    local preview = nil
    if current_file_path then
-     active_slot.preview = ReferenceWaveform.Get(current_file_path, 5000)
+     active_slot.preview, state.ref_preview_error = ReferenceWaveform.Get(current_file_path, 5000)
      preview = active_slot.preview
      
      -- Preload estimated static LUFS if it's default

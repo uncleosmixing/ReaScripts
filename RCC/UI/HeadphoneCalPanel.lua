@@ -1,4 +1,6 @@
 local HeadphoneCalPanel = {}
+local Help = require("RCCHelp")
+local AutoEqCatalog = require("AutoEqCatalog")
 
 local UIUtils                    = require("UIUtils")
 local RoofControlManager         = require("RoofControlManager")
@@ -199,6 +201,7 @@ local function DrawTinyTextButton(ctx, dl, draw_api, id, label, x, y, w, h,
   h = math.max(1.0, h or 1.0)
   reaper.ImGui_SetCursorScreenPos(ctx, x, y)
   local clicked = reaper.ImGui_InvisibleButton(ctx, id, w, h)
+  Help.Hover(ctx,label)
   local hov     = reaper.ImGui_IsItemHovered(ctx)
 
   local bg  = active and 0x163B2AFF or (hov and enabled and 0x1B1F25FF or 0x12151AFF)
@@ -219,6 +222,7 @@ local function DrawPowerIconButton(ctx, dl, draw_api, id, x, y, w, h, active, en
   h = math.max(1.0, h or 1.0)
   reaper.ImGui_SetCursorScreenPos(ctx, x, y)
   local clicked = reaper.ImGui_InvisibleButton(ctx, id, w, h)
+  Help.Hover(ctx,id)
   local hov = reaper.ImGui_IsItemHovered(ctx)
 
   local bg = hov and enabled and 0x201A1033 or 0x00000000
@@ -264,6 +268,7 @@ local function DrawProfileSelector(ctx, state, rfx, dl, draw_api, x, y, w, h, sf
   h = math.max(1.0, h or 1.0)
   reaper.ImGui_SetCursorScreenPos(ctx, x, y)
   reaper.ImGui_InvisibleButton(ctx, "##roof_profile_select", w, h)
+  Help.Hover(ctx,"##roof_profile_select")
   local hov = reaper.ImGui_IsItemHovered(ctx)
   if reaper.ImGui_IsItemClicked(ctx, 0) then reaper.ImGui_OpenPopup(ctx, "##roof_profile_popup") end
   AcceptDroppedProfile(ctx, state)
@@ -285,6 +290,10 @@ local function DrawProfileSelector(ctx, state, rfx, dl, draw_api, x, y, w, h, sf
   local cond_app = reaper.ImGui_Cond_Appearing and reaper.ImGui_Cond_Appearing() or 0
   reaper.ImGui_SetNextWindowSize(ctx, math.max(180, w), 0, cond_app)
   if reaper.ImGui_BeginPopup(ctx, "##roof_profile_popup") then
+    if reaper.ImGui_Selectable(ctx, "Browse AutoEq catalog...") then
+      state.autoeq_catalog_open = true
+    end
+    reaper.ImGui_Separator(ctx)
     if has_presets then
       if reaper.ImGui_Selectable(ctx, "Import AutoEq profile...##imp") then
         RoofControlManager.ImportAutoEqProfile(state)
@@ -868,6 +877,7 @@ local function DrawVstPresetSelector(ctx, state, master, fx_idx, dl, draw_api, x
   h = math.max(1.0, h or 1.0)
   reaper.ImGui_SetCursorScreenPos(ctx, x, y)
   reaper.ImGui_InvisibleButton(ctx, "##vst_preset_select", w, h)
+  Help.Hover(ctx,"##vst_preset_select")
   local hov = reaper.ImGui_IsItemHovered(ctx)
   if reaper.ImGui_IsItemClicked(ctx, 0) then reaper.ImGui_OpenPopup(ctx, "##vst_preset_popup") end
 
@@ -1549,6 +1559,7 @@ end
 -- Main Draw
 ---------------------------------------------------------------------------
 function HeadphoneCalPanel.Draw(ctx, state, sf, sfs)
+  AutoEqCatalog.Draw(ctx, state)
   HeadphoneCalibrationManager.InitState(state)
 
   -- One-time: sync animation state with saved provider preference

@@ -1,4 +1,5 @@
 local MonitorControlPanel = {}
+local Help = require("RCCHelp")
 
 local UIUtils = require("UIUtils")
 local UIKit = require("UIKit")
@@ -9,8 +10,8 @@ function MonitorControlPanel.SetImGui(imgui)
   UIKit.SetImGui(imgui)
 end
 
-local MONITOR_SECTION_HEIGHT = 142
-local MONITOR_HEADER_HEIGHT = 26
+local MONITOR_SECTION_HEIGHT = 100
+local MONITOR_HEADER_HEIGHT = 22
 local ANIM_DURATION = 0.32
 
 local anim = {
@@ -37,7 +38,7 @@ local function DrawModeButtons(ctx, state, manager)
 
   local available_width = get_avail(ctx)
   local button_width = math.floor((available_width - spacing * 2) / 3)
-  local button_height = 28
+  local button_height = 22
 
   if UIUtils.ThemeMonitorButton(ctx, "MUTE", button_width, button_height, state.mute) then
     manager.ToggleMute(state)
@@ -64,7 +65,7 @@ local function DrawListenButtons(ctx, state, manager)
     { label = "SIDE", id = "side" },
   }
 
-  local clicked = UIKit.ThemeSegmentedSelector(ctx, items, state.listen_mode, available_width, 24, "listen")
+  local clicked = UIKit.ThemeSegmentedSelector(ctx, items, state.listen_mode, available_width, 22, "listen")
   if clicked then
     manager.ToggleListenMode(state, clicked)
   end
@@ -80,7 +81,7 @@ local function DrawBandButtons(ctx, state, manager)
     { label = "HIGH", id = "high" },
   }
 
-  local clicked = UIKit.ThemeSegmentedSelector(ctx, items, state.band_mode, available_width, 24, "band")
+  local clicked = UIKit.ThemeSegmentedSelector(ctx, items, state.band_mode, available_width, 22, "band")
   if clicked then
     manager.ToggleBandMode(state, clicked)
   end
@@ -134,6 +135,7 @@ function MonitorControlPanel.Draw(ctx, state, manager)
     anim.last_time = nil
   end
   local monitor_btn_hovered = is_hov(ctx)
+  if monitor_btn_hovered then Help.Show(ctx,"Мониторный контроль. Нажмите Monitor, чтобы свернуть или развернуть секцию.") end
 
   pop_sc(ctx, 3)
   pop_sv(ctx, 2)
@@ -142,7 +144,9 @@ function MonitorControlPanel.Draw(ctx, state, manager)
   local monitor_col = monitor_btn_hovered and theme.text or UIUtils.ThemeColor("text", 0xE8EAF0FF)
   add_t(draw_list, hdr_x, text_y, monitor_col, "Monitor")
   add_t(draw_list, hdr_x + monitor_label_w + 6, text_y, mode_color, mode_text)
-  dummy(ctx, 0, monitor_label_h)
+  -- The invisible header button already advanced the cursor: no second header row.
+  local set_csp = ImGui and ImGui.SetCursorScreenPos or reaper.ImGui_SetCursorScreenPos
+  set_csp(ctx,hdr_x,hdr_y+MONITOR_HEADER_HEIGHT)
 
   local content_h = math.floor(eased * (MONITOR_SECTION_HEIGHT - MONITOR_HEADER_HEIGHT - 4))
   if content_h < 1 and not is_animating then
@@ -152,15 +156,15 @@ function MonitorControlPanel.Draw(ctx, state, manager)
   local avail_w = get_avail(ctx)
   local no_scrollbar = wf_noscroll and wf_noscroll() or 0
   push_sc(ctx, col_child(), 0x00000000)
+  local sv_spacing = ImGui and ImGui.StyleVar_ItemSpacing or reaper.ImGui_StyleVar_ItemSpacing
+  push_sv(ctx,sv_spacing(),6,3)
   if begin_child(ctx, "##monitor_body", avail_w, content_h, 0, no_scrollbar) then
-    spacing_fn(ctx)
     DrawModeButtons(ctx, state, manager)
-    spacing_fn(ctx)
     DrawListenButtons(ctx, state, manager)
-    spacing_fn(ctx)
     DrawBandButtons(ctx, state, manager)
     end_child(ctx)
   end
+  pop_sv(ctx,1)
   pop_sc(ctx, 1)
 end
 
