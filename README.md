@@ -2,6 +2,10 @@
 
 Dockable monitoring, metering, reference playback and headphone correction control center for REAPER.
 
+## RCC 2.0.2 — stability hotfix
+
+Fixes ReaImGui startup/collapsed Monitor errors, clipped analyzer child lifecycle, saved window geometry and delayed Monitoring FX readiness on startup. Validated in REAPER 7.84/7.86 on Windows; Linux feedback welcome. DSP and monitoring gain unchanged. [Release notes](RELEASE_NOTES_RCC_2.0.2.md).
+
 ## RCC 2.0.0
 
 Three workspaces in one dockable panel: **Metering**, **Sample Browser** and **FX Browser**.
