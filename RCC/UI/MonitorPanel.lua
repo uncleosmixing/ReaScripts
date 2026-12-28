@@ -497,15 +497,12 @@ end
 
 function MonitorPanel.Draw(ctx, state, manager, small_font, small_font_size)
   local _, available_height = reaper.ImGui_GetContentRegionAvail(ctx)
-  local monitor_section_height = MonitorControlPanel.GetCurrentHeight()
-  local child_h = available_height - monitor_section_height
-
-  -- Ensure child height doesn't go below minimum usable size (dynamic to prevent clipping on small docks)
+  local monitor_section_height, frame_eased = MonitorControlPanel.GetCurrentHeight()
+  -- Never demand more vertical space than the host dock provides. Reserve the
+  -- monitoring strip first and let a very small analyzer region scroll/clip.
+  -- A positive size avoids BeginChild's special zero = fill-remaining meaning.
+  local child_h = math.max(1, (available_height or 0) - monitor_section_height)
   local analyzer = manager.ReadAnalyzer()
-  local min_child_h = (analyzer and analyzer.active) and 80 or 40
-  if child_h < min_child_h then
-    child_h = min_child_h
-  end
 
   -- 1. Scrollable child container for all meters and analyzers
   reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_ChildBg(), 0) -- Make child background transparent
@@ -513,15 +510,16 @@ function MonitorPanel.Draw(ctx, state, manager, small_font, small_font_size)
   reaper.ImGui_PushStyleVar(ctx, reaper.ImGui_StyleVar_WindowPadding(), 0, 0)
   if reaper.ImGui_BeginChild(ctx, "##analyzer_scroll_area", 0, child_h, 0, 0) then
     DrawAnalyzer(ctx, state, manager, analyzer, small_font, small_font_size)
+    -- ReaImGui has already ended the fully clipped child when BeginChild returns false.
+    reaper.ImGui_EndChild(ctx)
   end
-  reaper.ImGui_EndChild(ctx)
   reaper.ImGui_PopStyleVar(ctx)
   reaper.ImGui_PopStyleColor(ctx, 1)
 
   -- 2. Pinned Monitoring Section at the bottom of the window
   reaper.ImGui_Separator(ctx)
   reaper.ImGui_Spacing(ctx)
-  MonitorControlPanel.Draw(ctx, state, manager, small_font, small_font_size)
+  MonitorControlPanel.Draw(ctx, state, manager, small_font, small_font_size, frame_eased)
 end
 
 return MonitorPanel

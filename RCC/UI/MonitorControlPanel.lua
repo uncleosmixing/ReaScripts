@@ -87,10 +87,9 @@ local function DrawBandButtons(ctx, state, manager)
   end
 end
 
-function MonitorControlPanel.Draw(ctx, state, manager)
+function MonitorControlPanel.Draw(ctx, state, manager, _, _, frame_eased)
   local theme = UIUtils.Theme()
-  local eased = TickAnim()
-  local is_animating = eased > 0.001 and eased < 0.999
+  local eased = frame_eased or TickAnim()
 
   local get_csp = ImGui and ImGui.GetCursorScreenPos or reaper.ImGui_GetCursorScreenPos
   local push_sc = ImGui and ImGui.PushStyleColor or reaper.ImGui_PushStyleColor
@@ -149,11 +148,14 @@ function MonitorControlPanel.Draw(ctx, state, manager)
   set_csp(ctx,hdr_x,hdr_y+MONITOR_HEADER_HEIGHT)
 
   local content_h = math.floor(eased * (MONITOR_SECTION_HEIGHT - MONITOR_HEADER_HEIGHT - 4))
-  if content_h < 1 and not is_animating then
+  local avail_w, avail_h = get_avail(ctx)
+  -- Very small docks clip this region instead of extending the whole window.
+  content_h = math.min(content_h, math.max(0, math.floor(avail_h or 0)))
+  if content_h < 1 or (avail_w or 0) < 1 then
+    -- The collapsed/clipped path has no child item to register the moved cursor.
+    dummy(ctx,0,0)
     return
   end
-
-  local avail_w = get_avail(ctx)
   local no_scrollbar = wf_noscroll and wf_noscroll() or 0
   push_sc(ctx, col_child(), 0x00000000)
   local sv_spacing = ImGui and ImGui.StyleVar_ItemSpacing or reaper.ImGui_StyleVar_ItemSpacing
@@ -173,9 +175,10 @@ function MonitorControlPanel.GetSectionHeight()
 end
 
 function MonitorControlPanel.GetCurrentHeight()
-  local eased = UIUtils.EaseSmooth(anim.t)
+  -- Measure and render the same animation sample, not the previous frame.
+  local eased = TickAnim()
   local content_h = math.floor(eased * (MONITOR_SECTION_HEIGHT - MONITOR_HEADER_HEIGHT - 4))
-  return MONITOR_HEADER_HEIGHT + 8 + content_h
+  return MONITOR_HEADER_HEIGHT + 8 + content_h, eased
 end
 
 return MonitorControlPanel

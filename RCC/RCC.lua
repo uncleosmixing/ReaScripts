@@ -1,7 +1,9 @@
 -- @description Room Control Center (RCC)
 -- @author Uncle Os (uncleosmixing)
--- @version 2.0.0
+-- @version 2.0.1
 -- @changelog
+--   + Fix cursor extent on startup/collapsed monitor and clipped child lifecycle.
+--   + Respect saved/docked window geometry; prevent tiny dock overflows.
 --   + Sample and FX browsers, plugin screenshots and track drag-and-drop.
 --   + MIX/REF comparison, integrated loudness, tuner and AutoEq profile browser.
 --   + Native startup, toolbar toggle, shared tooltips and UI/performance improvements.
@@ -67,19 +69,12 @@ reaper.atexit(function()
   reaper.SetExtState("RCC_Runtime","close_requested","",false)
   if reaper.set_action_options then reaper.set_action_options(8) end
 end)
-local next_window_height = nil
-
-
-local function UpdateNextWindowHeight()
-  if not reaper.ImGui_GetWindowPos or not reaper.my_getViewport then
-    return
-  end
-
-  local _, window_y = reaper.ImGui_GetWindowPos(ctx)
-  local _, _, _, work_bottom = reaper.my_getViewport(0, 0, 0, 0, 0, 0, 0, 0, true)
-
-  if window_y and work_bottom and work_bottom > window_y then
-    next_window_height = math.max(360, work_bottom - window_y - 4)
+local function SetInitialWindowSize()
+  -- Docked and previously saved sizes belong to the ReaImGui/REAPER host.
+  -- Repeated Cond_Always resizing to the primary work-area edge can fight
+  -- host docking, especially with secondary monitors and fractional scaling.
+  if reaper.ImGui_SetNextWindowSize and reaper.ImGui_Cond_FirstUseEver then
+    reaper.ImGui_SetNextWindowSize(ctx, 300, 720, reaper.ImGui_Cond_FirstUseEver())
   end
 end
 
@@ -154,6 +149,7 @@ local function DrawAppTitle(ctx)
     CpuMonitor.Draw(ctx, draw_list, meter_x, y + 6, meter_w, 11)
   end
   reaper.ImGui_SetCursorScreenPos(ctx, x, y + height)
+  reaper.ImGui_Dummy(ctx, 0, 0) -- register cursor extent before a clipped frame can end
 end
 
 local function DrawTabBar(ctx, state)
@@ -207,6 +203,7 @@ local function DrawTabBar(ctx, state)
   end
 
   reaper.ImGui_SetCursorScreenPos(ctx, x, y + tab_h + 4)
+  reaper.ImGui_Dummy(ctx, 0, 0) -- register cursor extent before a clipped frame can end
 end
 
 local function HandleGlobalReaperShortcuts()
@@ -246,10 +243,7 @@ local function Loop()
   if Startup.CloseRequested() then return end
   Startup.Pulse()
   reaper.ImGui_PushFont(ctx, font, font_size)
-  if next_window_height then
-    local cond_always = reaper.ImGui_Cond_Always and reaper.ImGui_Cond_Always() or 0
-    reaper.ImGui_SetNextWindowSize(ctx, 300, next_window_height, cond_always)
-  end
+  SetInitialWindowSize()
 
   SetDockingPreference()
 
@@ -267,7 +261,6 @@ local function Loop()
   if visible then
     HandleGlobalReaperShortcuts()
     RememberDockID()
-    UpdateNextWindowHeight()
 
     DrawAppTitle(ctx)
     DrawTabBar(ctx, state)
