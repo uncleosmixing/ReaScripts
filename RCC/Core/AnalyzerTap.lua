@@ -670,4 +670,26 @@ function AnalyzerTap.Install()
   return true, nil
 end
 
+-- Non-destructive retry for a host that has not initialized its monitoring chain.
+-- The explicit Install call prepared the JSFX already. Do not remove FX or clear
+-- shared meter memory again, and never insert in an ordinary master FX chain.
+function AnalyzerTap.RetryInstall()
+  local fx_path = GetFxPath()
+  if ReadFile(fx_path) ~= JSFX then
+    return false, "RCC Analyzer Tap file is not current; use Install / Run again"
+  end
+  local master = reaper.GetMasterTrack(0)
+  local count = reaper.TrackFX_GetRecCount(master)
+  for index = 0, count - 1 do
+    local _, name = reaper.TrackFX_GetFXName(master, REC_FX_OFFSET + index)
+    if IsAnalyzerTapName(name) then
+      return true, nil
+    end
+  end
+  local idx = reaper.TrackFX_AddByName(master, "JS: RCC/RCC_AnalyzerTap_v18", true, 1)
+  if idx < 0 then idx = reaper.TrackFX_AddByName(master, "JS: RCC Analyzer Tap v18", true, 1) end
+  if idx < 0 then return false, "RCC Analyzer Tap was installed, but REAPER did not load it" end
+  return true, nil
+end
+
 return AnalyzerTap

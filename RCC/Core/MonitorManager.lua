@@ -251,21 +251,66 @@ function MonitorManager.SetVolume(state, volume)
   ApplyMasterState(state)
 end
 
-function MonitorManager.InstallAnalyzerTap(state)
-  local _, matrix_error = MonitorMatrix.ResetInstall()
-  if matrix_error then
-    state.analyzer_error = matrix_error
-    return false
-  end
+local pending_analyzer_install = nil
+local function RetryableMonitorLoadError(message)
+  return message == "RCC Monitor Matrix was installed, but REAPER did not load it"
+      or message == "RCC Analyzer Tap was installed, but REAPER did not load it"
+end
 
-  local ok, error_message = AnalyzerTap.Install()
-  state.analyzer_error = error_message
-  if ok then
-    MonitorMatrix.SetMode(state.listen_mode or "normal")
-    MonitorMatrix.SetBand(state.band_mode or "full")
-    MonitorFxChain.EnsureOrder(true)
+local function FinishAnalyzerInstall(state)
+  MonitorMatrix.SetMode(state.listen_mode or "normal")
+  MonitorMatrix.SetBand(state.band_mode or "full")
+  MonitorFxChain.EnsureOrder(true)
+  state.analyzer_error = nil
+end
+
+local function QueueAnalyzerRetry(state, message)
+  state.analyzer_error = message
+  if not RetryableMonitorLoadError(message) or not reaper.time_precise then return false end
+  local now = reaper.time_precise()
+  pending_analyzer_install = {state=state, next_at=now+0.35, deadline=now+5, error=message}
+  state.analyzer_error = "Waiting for REAPER monitoring FX to become ready..."
+  return false
+end
+
+local function PollAnalyzerRetry()
+  local p = pending_analyzer_install
+  if not p then return end
+  local now = reaper.time_precise()
+  if now >= p.deadline then
+    pending_analyzer_install = nil
+    p.state.analyzer_error = p.error .. "; check Audio Device and Monitoring FX, then retry"
+    return
   end
-  return ok
+  if now < p.next_at then return end
+  p.next_at = now + 0.35
+  -- Retry only the add operation; do not reset the already-installed Matrix
+  -- or clear/reinstall any existing Analyzer Tap on every UI frame.
+  local _, err = MonitorMatrix.EnsureInstalled()
+  if not err then
+    local ok
+    ok, err = AnalyzerTap.RetryInstall()
+    if ok then
+      pending_analyzer_install = nil
+      FinishAnalyzerInstall(p.state)
+      return
+    end
+  end
+  p.error = err
+  if not RetryableMonitorLoadError(err) then
+    pending_analyzer_install = nil
+    p.state.analyzer_error = err
+  end
+end
+
+function MonitorManager.InstallAnalyzerTap(state)
+  if pending_analyzer_install then return false end
+  local _, matrix_error = MonitorMatrix.ResetInstall()
+  if matrix_error then return QueueAnalyzerRetry(state, matrix_error) end
+  local ok, error_message = AnalyzerTap.Install()
+  if not ok then return QueueAnalyzerRetry(state, error_message) end
+  FinishAnalyzerInstall(state)
+  return true
 end
 
 function MonitorManager.ToggleListenMode(state, mode)
@@ -299,6 +344,7 @@ function MonitorManager.ToggleBandMode(state, band)
 end
 
 function MonitorManager.ReadAnalyzer()
+  PollAnalyzerRetry()
   local current_ok, _, analyzer_reinstalled = AnalyzerTap.EnsureCurrent()
   if not current_ok then
     -- Keep the UI alive; the install/update button can still recover manually.
